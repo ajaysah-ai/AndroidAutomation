@@ -437,6 +437,12 @@ class ActionExecutor(private val ctx: Context, private val groq: GroqClient) {
             return Result(false, "Action inspect, vision, tap, click, type, scroll_down, scroll_up ya back hona chahiye")
         }
         if (action == "type" && value.isBlank()) return Result(false, "Kaunsa text type karna hai?")
+        if (action == "tap") {
+            val x = target.toFloatOrNull() ?: return Result(false, "Tap ke liye valid X coordinate dein")
+            val y = value.toFloatOrNull() ?: return Result(false, "Tap ke liye valid Y coordinate dein")
+            if (x < 0 || y < 0 || x >= ctx.resources.displayMetrics.widthPixels || y >= ctx.resources.displayMetrics.heightPixels)
+                return Result(false, "Coordinates current screen ke bahar hain; screen dobara inspect karein")
+        }
         if (action == "vision") {
             return try {
                 val image = AgentAccessibilityService.captureScreenBase64()
@@ -448,28 +454,23 @@ class ActionExecutor(private val ctx: Context, private val groq: GroqClient) {
                     val summary = parsed.optString("summary", "Screen analyse ho gayi")
                     val elements = parsed.optJSONArray("elements") ?: org.json.JSONArray()
                     val lines = ArrayList<String>()
-                    for (i in 0 until minOf(elements.length(), 12)) {
+                    for (i in 0 until minOf(elements.length(), 16)) {
                         val el = elements.optJSONObject(i) ?: continue
                         val confidence = el.optDouble("confidence", 0.0)
-                        lines.add("${el.optString("label", "Control")} — X:${el.optInt("x")} Y:${el.optInt("y")} (confidence ${"%.2f".format(confidence)})")
+                        val label = el.optString("label", "Control")
+                        val type = el.optString("type", "unknown")
+                        val x = el.optInt("x", -1); val y = el.optInt("y", -1)
+                        val bounds = "bounds=[${el.optInt("left")},${el.optInt("top")},${el.optInt("right")},${el.optInt("bottom")}]"
+                        lines.add("$label ($type) — centre X:$x Y:$y, $bounds, confidence=${"%.2f".format(Locale.US, confidence)}")
                     }
-                    Result(true, summary + if (lines.isEmpty()) "" else "\\n" + lines.joinToString("\\n"))
+                    Result(true, summary + if (lines.isEmpty()) "" else "\n" + lines.joinToString("\n"))
                 }
             } catch (e: Exception) { Result(false, e.message ?: "Vision error") }
         }
         val result = AgentAccessibilityService.uiAction(action, target, value)
-        val ok = !result.startsWith("Accessibility service") &&
-            !result.startsWith("Koi active") &&
-            !result.startsWith("Security") &&
-            !result.startsWith("Is screen") &&
-            !result.startsWith("Unknown") &&
-            !result.startsWith("Target") &&
-            !result.startsWith("Click ke") &&
-            !result.startsWith("Text enter nahi") &&
-            !result.startsWith("Is control")
-        return Result(ok, result)
+        val failed = listOf("Accessibility service", "Koi active", "Security", "Is screen", "Unknown", "Target", "Click ke", "Text enter nahi", "Is control", "Coordinates screen")
+        return Result(failed.none { result.startsWith(it) }, result)
     }
-
     private fun systemAction(p: JSONObject): Result {
         val svc = AgentAccessibilityService.instance
             ?: return Result(false, "Accessibility ON karo, tab ye kaam hoga")
