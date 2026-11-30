@@ -133,21 +133,24 @@ class AgentAccessibilityService : AccessibilityService() {
             }
             "scroll_down", "scroll_up" -> {
                 val down = action.lowercase() == "scroll_down"
-                val scrollable = findScrollable(root, 0)
+                val scrollable = findBestScrollable(root)
                 val nodeScrolled = scrollable?.performAction(
                     if (down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                 ) == true
-                if (nodeScrolled) "Scrollable container scroll ho gaya"
+                if (nodeScrolled) "Scrollable container accessibility scroll successful"
                 else {
                     val dm = resources.displayMetrics
-                    val x = dm.widthPixels * 0.5f
-                    val fromY = if (down) dm.heightPixels * 0.78f else dm.heightPixels * 0.28f
-                    val toY = if (down) dm.heightPixels * 0.25f else dm.heightPixels * 0.78f
+                    val bounds = Rect()
+                    scrollable?.getBoundsInScreen(bounds)
+                    val area = if (scrollable != null && bounds.width() > 80 && bounds.height() > 160) bounds else Rect(0, 0, dm.widthPixels, dm.heightPixels)
+                    val x = area.centerX().toFloat()
+                    val fromY = if (down) area.top + area.height() * 0.82f else area.top + area.height() * 0.22f
+                    val toY = if (down) area.top + area.height() * 0.22f else area.top + area.height() * 0.82f
                     val path = android.graphics.Path().apply { moveTo(x, fromY); lineTo(x, toY) }
                     val gesture = android.accessibilityservice.GestureDescription.Builder()
-                        .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 420))
+                        .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 520))
                         .build()
-                    if (dispatchGesture(gesture, null, null)) "Swipe scroll gesture bheja" else "Scroll action aur swipe dono fail hue"
+                    if (dispatchGesture(gesture, null, null)) "Swipe gesture dispatched in scroll area" else "Scroll action aur swipe dono fail hue"
                 }
             }
             "back" -> if (performGlobalAction(GLOBAL_ACTION_BACK)) "Back kiya" else "Back action fail hua"
@@ -156,30 +159,51 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
 
-    private fun findScrollable(node: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? {
-        if (depth > 20) return null
-        if (node.isVisibleToUser && node.isScrollable && node.isEnabled) return node
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            val found = findScrollable(child, depth + 1)
-            if (found != null) return found
+    private fun findBestScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = 0L
+        fun visit(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 24) return
+            if (node.isVisibleToUser && node.isEnabled && node.isScrollable) {
+                val r = Rect()
+                node.getBoundsInScreen(r)
+                val area = r.width().toLong().coerceAtLeast(0) * r.height().toLong().coerceAtLeast(0)
+                if (area > bestArea) { bestArea = area; best = node }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, depth + 1) }
         }
-        return null
+        visit(root, 0)
+        return best
     }
 
     private fun collectNodeDetails(node: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
-        if (depth > 20 || out.size >= 120 || !node.isVisibleToUser) return
+        if (depth > 24 || out.size >= 140 || !node.isVisibleToUser) return
         val text = node.text?.toString()?.trim().orEmpty()
         val desc = node.contentDescription?.toString()?.trim().orEmpty()
-        if (text.isNotBlank() || desc.isNotBlank() || node.isClickable || node.isEditable) {
-            val rect = Rect()
-            node.getBoundsInScreen(rect)
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (rect.width() > 0 && rect.height() > 0 && (text.isNotBlank() || desc.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable || node.isCheckable || node.isFocusable)) {
             val label = text.ifBlank { desc }.ifBlank { node.className?.toString()?.substringAfterLast('.') ?: "control" }
-            out.add("$label | bounds=[${rect.left},${rect.top},${rect.right},${rect.bottom}] | center=(${rect.centerX()},${rect.centerY()}) | clickable=${node.isClickable} | editable=${node.isEditable} | scrollable=${node.isScrollable}")
+            val item = org.json.JSONObject()
+                .put("label", label.take(180))
+                .put("text", text.take(180))
+                .put("contentDescription", desc.take(180))
+                .put("className", node.className?.toString().orEmpty())
+                .put("viewId", node.viewIdResourceName.orEmpty())
+                .put("clickable", node.isClickable || clickableAncestor(node) != null)
+                .put("enabled", node.isEnabled)
+                .put("editable", node.isEditable)
+                .put("checkable", node.isCheckable)
+                .put("checked", node.isChecked)
+                .put("selected", node.isSelected)
+                .put("focused", node.isFocused)
+                .put("scrollable", node.isScrollable)
+                .put("bounds", org.json.JSONObject().put("left", rect.left).put("top", rect.top).put("right", rect.right).put("bottom", rect.bottom))
+                .put("center", org.json.JSONObject().put("x", rect.centerX()).put("y", rect.centerY()))
+            out.add(item.toString())
         }
         for (i in 0 until node.childCount) node.getChild(i)?.let { collectNodeDetails(it, out, depth + 1) }
     }
-
     private fun captureScreenBase64Internal(): String {
         if (Build.VERSION.SDK_INT < 30) return ""
         val latch = CountDownLatch(1)
