@@ -99,6 +99,26 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "agent.db", null, 1) {
         return out
     }
 
+    /** Recent user turns and assistant outcomes for multi-turn follow-up context. */
+    @Synchronized
+    fun conversationContext(n: Int = 10): List<String> {
+        val out = ArrayList<String>()
+        readableDatabase.rawQuery(
+            "SELECT spoken_text, chosen_function, params_json, result FROM command_history ORDER BY id DESC LIMIT ?",
+            arrayOf(n.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val spoken = c.getString(0) ?: continue
+                out.add("USER: " + spoken)
+                val fn = c.getString(1) ?: "none"
+                val params = c.getString(2) ?: "{}"
+                val result = c.getString(3) ?: ""
+                if (result.isNotBlank()) out.add("ASSISTANT: Previous action " + fn + " params " + params + ". Result: " + result)
+            }
+        }
+        return out.asReversed()
+    }
+
     @Synchronized
     fun clearHistory() {
         writableDatabase.execSQL("DELETE FROM command_history")
