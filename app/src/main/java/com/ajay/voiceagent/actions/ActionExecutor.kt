@@ -164,19 +164,34 @@ class ActionExecutor(private val ctx: Context) {
     }
 
     private fun contactFailureMessage(contact: String): String {
-        val best = bestContactMatches(contact)
-        if (best.size > 1) {
-            val choices = best.take(4).joinToString("; ") { match ->
+        val all = resolveContactMatches(contact)
+        val bestScore = all.maxOfOrNull { it.score } ?: 0
+        val best = all.filter { it.score == bestScore }
+
+        // Multiple phone numbers for the same saved name are not duplicate people.
+        // Ask the user to distinguish by the last four digits instead of guessing.
+        if (bestScore >= 90 && best.size > 1) {
+            val choices = best.take(5).joinToString("; ") { match ->
                 val last4 = match.number.filter { it.isDigit() }.takeLast(4)
-                "${match.displayName} (ending $last4)"
+                "${match.displayName} (•••• $last4)"
             }
-            return "Ek se zyada matching numbers mile: $choices. Sahi number ke last 4 digits boliye."
+            return "Is contact ke multiple numbers hain: $choices. Kaun sa number use karna hai? Last 4 digits boliye."
         }
-        val suggestions = resolveContactMatches(contact).take(3).distinctBy { it.number.filter { ch -> ch.isDigit() } }
+        if (bestScore >= 90 && best.size == 1) {
+            val only = best.single()
+            return "Contact ${only.displayName} mila, lekin number resolve nahi hua. Contacts permission aur phone number check karein."
+        }
+
+        val suggestions = all.distinctBy { it.displayName.lowercase() to it.number.filter { ch -> ch.isDigit() } }
+            .take(3)
         if (suggestions.isNotEmpty()) {
-            return "Exact naam match nahi hua. Kya aapka matlab ${suggestions.joinToString(", ") { it.displayName }} hai? Pura naam confirm karein."
+            val labels = suggestions.joinToString("; ") { match ->
+                val last4 = match.number.filter { it.isDigit() }.takeLast(4)
+                "${match.displayName} (•••• $last4)"
+            }
+            return "Exact naam match nahi hua. Kya inme se koi sahi hai: $labels? Naam ya number ke last 4 digits confirm karein."
         }
-        return "\"$contact\" naam ka contact nahi mila. Contact ka naam jaise phone me saved hai waise boliye."
+        return "\"$contact\" naam ka contact nahi mila. Contact ka naam phone me saved naam ke kareeb boliye."
     }
 
     private fun needContactsMsg(contact: String): String? =
