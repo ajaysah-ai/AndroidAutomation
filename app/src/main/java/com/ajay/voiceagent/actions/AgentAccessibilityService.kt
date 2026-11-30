@@ -262,6 +262,11 @@ class AgentAccessibilityService : AccessibilityService() {
 
     private fun findTarget(root: AccessibilityNodeInfo, target: String): AccessibilityNodeInfo? {
         val q = target.trim()
+        if (q.startsWith("id:", true)) {
+            val requestedId = q.substringAfter(':').trim()
+            val byId = root.findAccessibilityNodeInfosByViewId(requestedId)
+            byId?.firstOrNull { it.isVisibleToUser && it.isEnabled }?.let { return it }
+        }
         val exact = root.findAccessibilityNodeInfosByText(q)?.firstOrNull { it.isVisibleToUser }
         if (exact != null) return exact
         return findByDescription(root, q, 0)
