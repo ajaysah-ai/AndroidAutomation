@@ -2,10 +2,9 @@
 <!-- packageNames: system level par sirf WhatsApp ke events/screen milti hai.
      Banking apps ki screen ye service dekh hi nahi sakti. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewClicked|typeViewFocused"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagReportViewIds"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
-    android:packageNames="com.whatsapp,com.whatsapp.w4b"
-    android:notificationTimeout="200"
+    android:notificationTimeout="150"
     android:description="@string/a11y_desc" />
