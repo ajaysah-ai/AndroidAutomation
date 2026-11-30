@@ -395,7 +395,9 @@ class FloatingService : Service(), SpeechManager.Callback {
                 }
                 // 2) Hybrid search + feedback re-order -> top 5 -> Groq
                 if (decision == null) {
-                    val cands = search.search(text, db.stats(), 5).map { it.def }
+                    // Keep every registered tool available to Groq. A top-5 cutoff can hide
+                    // the correct tool when the request uses Hindi/Hinglish wording.
+                    val cands = search.search(text, db.stats(), defs.size).map { it.def }
                     decision = groq.decide(text, cands)
                 }
             } catch (e: Exception) {
@@ -464,17 +466,21 @@ class FloatingService : Service(), SpeechManager.Callback {
         val my = token
         setState(State.ACTING)
         tvStatus.text = "Taking action..."
-        main.postDelayed({
-            if (my != token) return@postDelayed
+        // Android actions can block (package manager, content resolver, intents).
+        // Run them off the main thread, then update the overlay on the main thread.
+        bg.execute {
             val r = executor.run(def.name, d.params)
-            lastOk = r.ok
-            tvStatus.text = (if (r.ok) "✅ " else "❌ ") + r.msg
-            db.bumpUse(def.name)
-            lastHistId = db.insertHistory(lastText, def.name, d.params.toString(), if (r.ok) "success" else "fail: ${r.msg}")
-            setState(State.IDLE)
-            showFeedback()
-            scheduleHide(12000)
-        }, 400)
+            main.post {
+                if (my != token || isDestroyed) return@post
+                lastOk = r.ok
+                tvStatus.text = (if (r.ok) "✅ " else "❌ ") + r.msg
+                db.bumpUse(def.name)
+                lastHistId = db.insertHistory(lastText, def.name, d.params.toString(), if (r.ok) "success" else "fail: ${r.msg}")
+                setState(State.IDLE)
+                showFeedback()
+                scheduleHide(12000)
+            }
+        }
     }
 
     private fun showFeedback() {
