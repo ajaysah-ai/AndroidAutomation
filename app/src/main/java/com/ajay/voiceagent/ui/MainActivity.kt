@@ -74,20 +74,21 @@ class MainActivity : Activity() {
         // 1. API key
         root.addView(heading("1. Groq API key"))
         keyEt = EditText(this).apply {
-            hint = "gsk_..."
+            hint = "gsk_... (multiple keys: comma separated)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(prefs.getString("groq_key", ""))
         }
         root.addView(keyEt)
         root.addView(btn("Key save karo") {
             val candidate = keyEt.text.toString().trim()
-            if (!candidate.startsWith("gsk_") || candidate.any { it.isWhitespace() || it.isISOControl() }) {
-                keyEt.error = "Valid Groq key gsk_ se start honi chahiye; spaces/newlines allowed nahi hain"
+            val keys = candidate.split(Regex("[,;\\n\\r]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            if (keys.isEmpty() || keys.any { !it.startsWith("gsk_") || it.any { ch -> ch.isWhitespace() || ch.isISOControl() } }) {
+                keyEt.error = "Har key gsk_ se start ho. Multiple keys comma ya semicolon se alag karein"
                 Toast.makeText(this, "API key save nahi hui. Apni Groq Console key paste karein.", Toast.LENGTH_LONG).show()
             } else {
                 prefs.edit().putString("groq_key", candidate).apply()
                 keyEt.error = null
-                Toast.makeText(this, "Groq API key securely validated and saved", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "${keys.size} Groq API key(s) saved", Toast.LENGTH_SHORT).show()
                 refresh()
             }
         })
@@ -107,7 +108,7 @@ class MainActivity : Activity() {
         root.addView(btn("Overlay (floating icon) allow") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         })
-        root.addView(btn("Accessibility ON (sirf WhatsApp Send ke liye)") {
+        root.addView(btn("Accessibility ON (screen read, scroll aur click ke liye)") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
         root.addView(btn("Accessibility grey ho to: App info kholo") {
