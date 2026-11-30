@@ -99,7 +99,7 @@ class AgentAccessibilityService : AccessibilityService() {
             "inspect" -> {
                 val lines = ArrayList<String>()
                 collectNodeDetails(root, lines, 0)
-                lines.take(100).joinToString("\\n").ifBlank { "Screen par readable controls nahi mile" }
+                lines.take(100).joinToString("\n").ifBlank { "Screen par readable controls nahi mile" }
             }
             "tap" -> {
                 val x = target.toFloatOrNull() ?: return "X coordinate invalid hai"
