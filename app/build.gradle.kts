@@ -24,4 +24,4 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
-// Koi external dependency nahi hai. Sirf Android framework + Kotlin.
+dependencies {\n    implementation("ai.picovoice:porcupine-android:4.0.2")\n}\n
