@@ -13,9 +13,20 @@ class WakeWordManager(
     private val onError: (String) -> Unit = {}
 ) {
     private var manager: PorcupineManager? = null
+    private var isRunning = false
 
     fun start(accessKey: String): Boolean {
-        if (manager != null) return true
+        if (manager != null) {
+            if (isRunning) return true
+            return try {
+                manager?.start()
+                isRunning = true
+                true
+            } catch (e: Exception) {
+                onError(e.message ?: "Porcupine start failed")
+                false
+            }
+        }
         if (accessKey.isBlank()) {
             onError("Picovoice AccessKey missing")
             return false
@@ -30,21 +41,25 @@ class WakeWordManager(
                 .setSensitivity(0.65f)
                 .build(context.applicationContext, callback)
             manager?.start()
+            isRunning = true
             true
         } catch (e: Exception) {
             manager?.delete()
             manager = null
+            isRunning = false
             onError(e.message ?: "Porcupine initialization failed")
             false
         }
     }
 
     fun stop() {
-        try { manager?.stop() } catch (_: Exception) {}
+        try { if (isRunning) manager?.stop() } catch (_: Exception) {}
+        isRunning = false
     }
 
     fun destroy() {
         try { manager?.delete() } catch (_: Exception) {}
         manager = null
+        isRunning = false
     }
 }
