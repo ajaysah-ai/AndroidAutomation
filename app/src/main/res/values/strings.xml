@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Voice Agent</string>
+    <string name="a11y_desc">Sirf WhatsApp me Send button dabane ke liye. Banking aur payment apps ko ye touch nahi karta.</string>
+</resources>

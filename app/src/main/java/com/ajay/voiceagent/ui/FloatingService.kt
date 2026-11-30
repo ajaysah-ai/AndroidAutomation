@@ -1,0 +1,504 @@
+package com.ajay.voiceagent.ui
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.ajay.voiceagent.actions.ActionExecutor
+import com.ajay.voiceagent.brain.Decision
+import com.ajay.voiceagent.brain.FunctionDef
+import com.ajay.voiceagent.brain.GroqClient
+import com.ajay.voiceagent.brain.HybridSearch
+import com.ajay.voiceagent.brain.Registry
+import com.ajay.voiceagent.brain.Text
+import com.ajay.voiceagent.data.Db
+import com.ajay.voiceagent.safety.SafetyGuard
+import com.ajay.voiceagent.safety.Verdict
+import com.ajay.voiceagent.voice.SpeechManager
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * Floating icon + chhota panel.
+ * Icon tap: bolna shuru  ->  dobara tap: bolna khatam  ->  soch/action ke time tap: rok do.
+ */
+class FloatingService : Service(), SpeechManager.Callback {
+
+    private enum class State { IDLE, LISTENING, THINKING, ACTING }
+
+    companion object {
+        private const val CH = "voice_agent"
+        private const val ACTION_STOP = "com.ajay.voiceagent.STOP"
+        private const val C_IDLE = 0xFF1976D2.toInt()
+        private const val C_LISTEN = 0xFFD32F2F.toInt()
+        private const val C_THINK = 0xFFF57C00.toInt()
+        private const val C_ACT = 0xFF388E3C.toInt()
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val bg = Executors.newSingleThreadExecutor()
+
+    private lateinit var wm: WindowManager
+    private lateinit var prefs: SharedPreferences
+    private lateinit var db: Db
+    private lateinit var defs: List<FunctionDef>
+    private lateinit var defMap: Map<String, FunctionDef>
+    private lateinit var search: HybridSearch
+    private lateinit var groq: GroqClient
+    private lateinit var executor: ActionExecutor
+    private lateinit var speech: SpeechManager
+
+    private lateinit var icon: TextView
+    private lateinit var iconLp: WindowManager.LayoutParams
+    private lateinit var panel: LinearLayout
+    private lateinit var panelLp: WindowManager.LayoutParams
+    private lateinit var tvHeard: TextView
+    private lateinit var tvDecision: TextView
+    private lateinit var tvStatus: TextView
+    private lateinit var rowConfirm: LinearLayout
+    private lateinit var rowFeedback: LinearLayout
+    private var panelShown = false
+
+    private var state = State.IDLE
+    private var token = 0
+
+    // Aakhri command ka data (feedback ke liye)
+    private var lastText = ""
+    private var lastNorm = ""
+    private var lastFn = ""
+    private var lastParams = JSONObject()
+    private var lastOk = false
+    private var lastHistId = -1L
+
+    private val hideRunnable = Runnable { if (state == State.IDLE) hidePanel() }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startAsForeground() // pehle foreground, warna Android crash karta hai
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Overlay permission do", Toast.LENGTH_LONG).show()
+            stopSelf()
+            return
+        }
+
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        prefs = getSharedPreferences("agent", MODE_PRIVATE)
+        db = Db(this)
+        defs = Registry.load(this)
+        defMap = defs.associateBy { it.name }
+        search = HybridSearch(defs)
+        groq = GroqClient(prefs)
+        executor = ActionExecutor(this)
+        speech = SpeechManager(this, this)
+
+        buildIcon()
+        buildPanel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        if (::speech.isInitialized) speech.destroy()
+        if (::wm.isInitialized) {
+            try { wm.removeView(icon) } catch (_: Exception) {}
+            if (panelShown) try { wm.removeView(panel) } catch (_: Exception) {}
+        }
+        bg.shutdownNow()
+        super.onDestroy()
+    }
+
+    // ---------- foreground notification ----------
+
+    private fun startAsForeground() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel(CH, "Voice Agent", NotificationManager.IMPORTANCE_LOW))
+        val stopPi = PendingIntent.getService(
+            this, 0, Intent(this, FloatingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Band karo", stopPi
+        ).build()
+        val n = Notification.Builder(this, CH)
+            .setContentTitle("Voice Agent chal raha hai")
+            .setContentText("Icon tap karke bolo")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .addAction(stopAction)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    // ---------- UI build ----------
+
+    private fun circle(color: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+    }
+
+    private fun rounded(color: Int, r: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(r).toFloat()
+        setColor(color)
+    }
+
+    private fun overlayType() = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
+    private fun buildIcon() {
+        icon = TextView(this).apply {
+            text = "🎤"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = circle(C_IDLE)
+            elevation = dp(6).toFloat()
+        }
+        iconLp = WindowManager.LayoutParams(
+            dp(56), dp(56), overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(8)
+            y = dp(300)
+        }
+
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        icon.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY
+                    startX = iconLp.x; startY = iconLp.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) moved = true
+                    if (moved) {
+                        iconLp.x = startX + dx.toInt()
+                        iconLp.y = startY + dy.toInt()
+                        wm.updateViewLayout(icon, iconLp)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) onIconTap()
+                    true
+                }
+                else -> false
+            }
+        }
+        wm.addView(icon, iconLp)
+    }
+
+    private fun label(size: Float, bold: Boolean = false, color: Int = Color.WHITE) = TextView(this).apply {
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(null, Typeface.BOLD)
+        setPadding(0, dp(3), 0, dp(3))
+    }
+
+    private fun chip(text: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        background = rounded(color, 20)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(0, dp(6), dp(10), 0)
+        layoutParams = lp
+        setOnClickListener { onClick() }
+    }
+
+    private fun buildPanel() {
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xEE202124.toInt(), 16)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        tvHeard = label(18f, true)
+        tvDecision = label(14f, false, 0xFF8AB4F8.toInt())
+        tvStatus = label(15f)
+        rowConfirm = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+        }
+        rowFeedback = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+        }
+        val stop = chip("✕ STOP", 0xFF5F6368.toInt()) { cancelAll() }
+
+        panel.addView(tvHeard)
+        panel.addView(tvDecision)
+        panel.addView(tvStatus)
+        panel.addView(rowConfirm)
+        panel.addView(rowFeedback)
+        panel.addView(stop)
+
+        panelLp = WindowManager.LayoutParams(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(60)
+        }
+    }
+
+    private fun showPanel() {
+        main.removeCallbacks(hideRunnable)
+        if (!panelShown) {
+            wm.addView(panel, panelLp)
+            panelShown = true
+        }
+    }
+
+    private fun hidePanel() {
+        if (panelShown) {
+            try { wm.removeView(panel) } catch (_: Exception) {}
+            panelShown = false
+        }
+    }
+
+    private fun scheduleHide(ms: Long) {
+        main.removeCallbacks(hideRunnable)
+        main.postDelayed(hideRunnable, ms)
+    }
+
+    private fun setState(s: State) {
+        state = s
+        val (emoji, color) = when (s) {
+            State.IDLE -> "🎤" to C_IDLE
+            State.LISTENING -> "⏺" to C_LISTEN
+            State.THINKING -> "🧠" to C_THINK
+            State.ACTING -> "⚙" to C_ACT
+        }
+        icon.text = emoji
+        icon.background = circle(color)
+    }
+
+    private fun resetPanelTexts() {
+        tvHeard.text = ""
+        tvDecision.text = ""
+        tvStatus.text = ""
+        rowConfirm.visibility = View.GONE
+        rowFeedback.visibility = View.GONE
+    }
+
+    // ---------- flow ----------
+
+    private fun onIconTap() {
+        when (state) {
+            State.IDLE -> startListening()
+            State.LISTENING -> speech.stop()
+            else -> cancelAll()
+        }
+    }
+
+    private fun startListening() {
+        if (!speech.available()) {
+            Toast.makeText(this, "Is phone me speech recognition nahi hai", Toast.LENGTH_LONG).show()
+            return
+        }
+        token++
+        resetPanelTexts()
+        showPanel()
+        tvHeard.text = "Boliye..."
+        setState(State.LISTENING)
+        speech.start(prefs.getString("lang", "hi-IN") ?: "hi-IN")
+    }
+
+    private fun cancelAll() {
+        token++
+        speech.cancel()
+        main.removeCallbacks(hideRunnable)
+        setState(State.IDLE)
+        hidePanel()
+    }
+
+    // SpeechManager.Callback
+    override fun onPartial(text: String) {
+        tvHeard.text = text          // live text
+    }
+
+    override fun onFinal(text: String) {
+        tvHeard.text = text          // final text
+        process(text)
+    }
+
+    override fun onError(msg: String) {
+        setState(State.IDLE)
+        tvStatus.text = "⚠ $msg"
+        scheduleHide(4000)
+    }
+
+    private fun process(text: String) {
+        val my = token
+        lastText = text
+        lastNorm = Text.norm(text)
+        setState(State.THINKING)
+        tvStatus.text = "Soch raha hoon..."
+
+        bg.execute {
+            var decision: Decision? = null
+            try {
+                // 1) Shortcut: pehle 👍 mila hua command, seedha chalao (Groq call nahi)
+                val sc = db.getShortcut(lastNorm)
+                val scDef = if (sc != null) defMap[sc.fn] else null
+                if (sc != null && scDef != null && scDef.risk == 0) {
+                    db.hitShortcut(lastNorm)
+                    decision = Decision(sc.fn, JSONObject(sc.params), "", true)
+                }
+                // 2) Hybrid search + feedback re-order -> top 5 -> Groq
+                if (decision == null) {
+                    val cands = search.search(text, db.stats(), 5).map { it.def }
+                    decision = groq.decide(text, cands)
+                }
+            } catch (e: Exception) {
+                val m = e.message ?: "Error"
+                main.post {
+                    if (my == token) {
+                        setState(State.IDLE)
+                        tvStatus.text = "⚠ $m"
+                        scheduleHide(6000)
+                    }
+                }
+                return@execute
+            }
+            val d = decision ?: return@execute
+            main.post { if (my == token) onDecision(d) }
+        }
+    }
+
+    private fun onDecision(d: Decision) {
+        val def = defMap[d.name]
+        if (def == null || d.name == "none") {
+            setState(State.IDLE)
+            tvDecision.text = ""
+            tvStatus.text = if (d.reply.isNotBlank()) d.reply else "Samajh nahi aaya. Dobara bolo."
+            db.insertHistory(lastText, "none", "{}", "samajh nahi aaya")
+            scheduleHide(5000)
+            return
+        }
+        lastFn = def.name
+        lastParams = d.params
+        tvDecision.text = (if (d.fromShortcut) "⚡ " else "🧠 ") + def.name + "(" + Text.paramsToString(d.params) + ")"
+
+        when (val v = SafetyGuard.check(def, d.params)) {
+            is Verdict.Block -> {
+                setState(State.IDLE)
+                tvStatus.text = "⛔ " + v.msg
+                db.insertHistory(lastText, def.name, d.params.toString(), "blocked")
+                scheduleHide(6000)
+            }
+            is Verdict.Confirm -> {
+                setState(State.IDLE)
+                tvStatus.text = v.msg
+                showConfirm(def, d)
+            }
+            is Verdict.Allow -> execute(def, d)
+        }
+    }
+
+    private fun showConfirm(def: FunctionDef, d: Decision) {
+        rowConfirm.removeAllViews()
+        rowConfirm.addView(chip("✅ Haan", 0xFF388E3C.toInt()) {
+            rowConfirm.visibility = View.GONE
+            execute(def, d)
+        })
+        rowConfirm.addView(chip("❌ Nahi", 0xFFD32F2F.toInt()) {
+            rowConfirm.visibility = View.GONE
+            tvStatus.text = "Cancel kar diya"
+            db.insertHistory(lastText, def.name, d.params.toString(), "cancel")
+            scheduleHide(2500)
+        })
+        rowConfirm.visibility = View.VISIBLE
+        main.removeCallbacks(hideRunnable)
+    }
+
+    private fun execute(def: FunctionDef, d: Decision) {
+        val my = token
+        setState(State.ACTING)
+        tvStatus.text = "Taking action..."
+        main.postDelayed({
+            if (my != token) return@postDelayed
+            val r = executor.run(def.name, d.params)
+            lastOk = r.ok
+            tvStatus.text = (if (r.ok) "✅ " else "❌ ") + r.msg
+            db.bumpUse(def.name)
+            lastHistId = db.insertHistory(lastText, def.name, d.params.toString(), if (r.ok) "success" else "fail: ${r.msg}")
+            setState(State.IDLE)
+            showFeedback()
+            scheduleHide(12000)
+        }, 400)
+    }
+
+    private fun showFeedback() {
+        rowFeedback.removeAllViews()
+        rowFeedback.addView(chip("👍", 0xFF388E3C.toInt()) { giveFeedback(1) })
+        rowFeedback.addView(chip("👎", 0xFFD32F2F.toInt()) { giveFeedback(-1) })
+        rowFeedback.visibility = View.VISIBLE
+    }
+
+    private fun giveFeedback(fb: Int) {
+        val fn = lastFn
+        val id = lastHistId
+        val norm = lastNorm
+        val params = lastParams.toString()
+        val risk = defMap[fn]?.risk ?: 1
+        val ok = lastOk
+        bg.execute {
+            db.addFeedback(fn, fb)
+            if (id >= 0) db.setFeedback(id, fb)
+            if (fb > 0 && ok && risk == 0) db.upsertShortcut(norm, fn, params)
+            if (fb < 0) db.deleteShortcut(norm)
+        }
+        rowFeedback.visibility = View.GONE
+        tvStatus.text = tvStatus.text.toString() + "  (feedback mila)"
+        scheduleHide(2500)
+    }
+}
