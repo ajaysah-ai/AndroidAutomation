@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, 'feat/hybrid-agent-foundation']
   workflow_dispatch: {}
 jobs:
   build:
