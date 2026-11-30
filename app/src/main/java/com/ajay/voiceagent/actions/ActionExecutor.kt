@@ -69,14 +69,17 @@ class ActionExecutor(private val ctx: Context) {
 
     private fun isNumber(s: String) = s.count { it.isDigit() } >= 7
 
-    /** Naam ya number se phone number nikalta hai. */
-    private fun resolveNumber(contact: String): String? {
-        if (isNumber(contact)) return contact.filter { it.isDigit() || it == '+' }
-        if (!has(Manifest.permission.READ_CONTACTS)) return null
+    data class ContactMatch(val displayName: String, val number: String, val score: Int)
 
+    /**
+     * Resolve only a unique exact contact name automatically.
+     * Similar/partial names are suggestions, never dialled or messaged silently.
+     */
+    private fun resolveContactMatches(contact: String): List<ContactMatch> {
+        if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
         val requested = Text.norm(contact)
-        if (requested.isBlank()) return null
-        val matches = LinkedHashMap<String, String>()
+        if (requested.isBlank()) return emptyList()
+        val byNumber = LinkedHashMap<String, ContactMatch>()
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER
@@ -84,8 +87,8 @@ class ActionExecutor(private val ctx: Context) {
         ctx.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             projection,
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
-            arrayOf("%$contact%"),
+            null,
+            null,
             null
         )?.use { cursor ->
             val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
@@ -93,22 +96,31 @@ class ActionExecutor(private val ctx: Context) {
             while (cursor.moveToNext()) {
                 val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
                 val number = if (numberIndex >= 0) cursor.getString(numberIndex).orEmpty() else ""
-                if (number.isBlank()) continue
-                val normalizedName = Text.norm(name)
-                val rank = when {
-                    normalizedName == requested -> 0
-                    normalizedName.startsWith(requested) -> 1
-                    normalizedName.contains(requested) -> 2
-                    else -> 3
+                if (name.isBlank() || number.isBlank()) continue
+                val normalized = Text.norm(name)
+                val score = when {
+                    normalized == requested -> 100
+                    normalized.startsWith(requested) -> 75
+                    normalized.contains(requested) -> 60
+                    else -> 0
                 }
-                if (rank < 3) matches[number] = "$rank:$name"
+                if (score > 0) {
+                    val previous = byNumber[number]
+                    if (previous == null || score > previous.score) {
+                        byNumber[number] = ContactMatch(name, number, score)
+                    }
+                }
             }
         }
-        if (matches.isEmpty()) return null
-        val bestRank = matches.values.minOf { it.substringBefore(':').toInt() }
-        val bestNumbers = matches.filterValues { it.substringBefore(':').toInt() == bestRank }.keys
-        // Do not silently pick an arbitrary number when a name maps to multiple contacts.
-        return bestNumbers.singleOrNull()
+        return byNumber.values.sortedWith(compareByDescending<ContactMatch> { it.score }.thenBy { it.displayName })
+    }
+
+    private fun resolveNumber(contact: String): String? {
+        if (isNumber(contact)) return contact.filter { it.isDigit() || it == '+' }
+        val matches = resolveContactMatches(contact)
+        val exact = matches.filter { it.score == 100 }
+        // Multiple exact contact records (including same name with different numbers) are ambiguous.
+        return exact.singleOrNull()?.number
     }
 
     private fun needContactsMsg(contact: String): String? =
@@ -214,7 +226,10 @@ class ActionExecutor(private val ctx: Context) {
         val contact = p.optString("contact").trim()
         if (contact.isEmpty()) return Result(false, "Kisko call karna hai?")
         needContactsMsg(contact)?.let { return Result(false, it) }
-        val num = resolveNumber(contact) ?: return Result(false, "\"$contact\" contact nahi mila")
+        val num = resolveNumber(contact) ?: run {
+            val suggestions = resolveContactMatches(contact).take(3).joinToString(", ") { it.displayName }
+            return Result(false, if (suggestions.isNotBlank()) "Exact contact nahi mila. Kya aapka matlab $suggestions hai? Contact confirm karein." else "\"$contact\" naam ka exact contact nahi mila. Pura naam boliye.")
+        }
         val uri = Uri.parse("tel:" + Uri.encode(num))
         val action = if (has(Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
         return if (tryStart(Intent(action, uri))) Result(true, "Call: $contact") else Result(false, "Call nahi lag paya")
