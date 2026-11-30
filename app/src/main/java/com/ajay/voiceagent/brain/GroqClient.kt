@@ -79,7 +79,7 @@ class GroqClient(private val prefs: SharedPreferences) {
                 "messages",
                 JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", SYSTEM))
-                    history.takeLast(8).forEach { turn ->
+                    history.takeLast(30).forEach { turn ->
                         put(JSONObject().put("role", if (turn.startsWith("ASSISTANT:")) "assistant" else "user")
                             .put("content", turn.substringAfter(": ")))
                     }
