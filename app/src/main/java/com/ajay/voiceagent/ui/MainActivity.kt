@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var historyTv: TextView
     private lateinit var langBtn: Button
     private lateinit var keyEt: EditText
+    private lateinit var picovoiceEt: EditText
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -93,7 +94,30 @@ class MainActivity : Activity() {
             }
         })
 
-        // 2. Language
+        // 2. On-device wake word
+        root.addView(heading("2. Coco wake word (Picovoice)"))
+        picovoiceEt = EditText(this).apply {
+            hint = "Picovoice AccessKey"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.getString("picovoice_access_key", ""))
+        }
+        root.addView(picovoiceEt)
+        root.addView(btn("Picovoice key save karo") {
+            val key = picovoiceEt.text.toString().trim()
+            if (key.isBlank()) {
+                picovoiceEt.error = "Picovoice Console AccessKey required"
+            } else {
+                prefs.edit().putString("picovoice_access_key", key).apply()
+                picovoiceEt.error = null
+                Toast.makeText(this, "Picovoice key saved on this device", Toast.LENGTH_SHORT).show()
+            }
+        })
+        root.addView(TextView(this).apply {
+            text = "Custom Coco .ppn model app/src/main/assets/coco_android.ppn mein add karna hoga. Key ko GitHub par commit na karein."
+            textSize = 13f
+        })
+
+        // 3. Language
         root.addView(heading("2. Bolne ki language"))
         langBtn = btn("") {
             val cur = prefs.getString("lang", "hi-IN")
