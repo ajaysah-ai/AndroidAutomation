@@ -120,7 +120,7 @@ class FloatingService : Service(), SpeechManager.Callback {
         defMap = defs.associateBy { it.name }
         search = HybridSearch(defs)
         groq = GroqClient(prefs)
-        executor = ActionExecutor(this)
+        executor = ActionExecutor(this, groq)
         speech = SpeechManager(this, this)
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
