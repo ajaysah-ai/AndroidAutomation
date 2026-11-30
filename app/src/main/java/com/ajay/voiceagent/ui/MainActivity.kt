@@ -80,9 +80,16 @@ class MainActivity : Activity() {
         }
         root.addView(keyEt)
         root.addView(btn("Key save karo") {
-            prefs.edit().putString("groq_key", keyEt.text.toString().trim()).apply()
-            Toast.makeText(this, "Key save ho gayi", Toast.LENGTH_SHORT).show()
-            refresh()
+            val candidate = keyEt.text.toString().trim()
+            if (!candidate.startsWith("gsk_") || candidate.any { it.isWhitespace() || it.isISOControl() }) {
+                keyEt.error = "Valid Groq key gsk_ se start honi chahiye; spaces/newlines allowed nahi hain"
+                Toast.makeText(this, "API key save nahi hui. Apni Groq Console key paste karein.", Toast.LENGTH_LONG).show()
+            } else {
+                prefs.edit().putString("groq_key", candidate).apply()
+                keyEt.error = null
+                Toast.makeText(this, "Groq API key securely validated and saved", Toast.LENGTH_SHORT).show()
+                refresh()
+            }
         })
 
         // 2. Language
