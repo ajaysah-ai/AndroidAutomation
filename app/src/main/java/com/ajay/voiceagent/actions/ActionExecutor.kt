@@ -45,6 +45,7 @@ class ActionExecutor(private val ctx: Context) {
             "open_settings" -> openSettings(p)
             "playstore_search" -> playstore(p)
             "system_action" -> systemAction(p)
+            "ui_action" -> uiAction(p)
             else -> Result(false, "Ye function mujhe nahi aata: $name")
         }
     } catch (e: Exception) {
@@ -424,6 +425,28 @@ class ActionExecutor(private val ctx: Context) {
             Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=" + Uri.encode(q) + "&c=apps"))
         )
         return if (ok) Result(true, "Play Store me \"$q\" dhundh diya. Install aap dabaiye.") else Result(false, "Play Store nahi khula")
+    }
+
+    /** Generic visible-screen interaction via the user's enabled Accessibility service. */
+    private fun uiAction(p: JSONObject): Result {
+        val action = p.optString("action").trim().lowercase()
+        val target = p.optString("target").trim()
+        val value = p.optString("value")
+        if (action !in setOf("inspect", "click", "type", "scroll_down", "scroll_up", "back")) {
+            return Result(false, "Action inspect, click, type, scroll_down, scroll_up ya back hona chahiye")
+        }
+        if (action == "type" && value.isBlank()) return Result(false, "Kaunsa text type karna hai?")
+        val result = AgentAccessibilityService.uiAction(action, target, value)
+        val ok = !result.startsWith("Accessibility service") &&
+            !result.startsWith("Koi active") &&
+            !result.startsWith("Security") &&
+            !result.startsWith("Is screen") &&
+            !result.startsWith("Unknown") &&
+            !result.startsWith("Target") &&
+            !result.startsWith("Click ke") &&
+            !result.startsWith("Text enter nahi") &&
+            !result.startsWith("Is control")
+        return Result(ok, result)
     }
 
     private fun systemAction(p: JSONObject): Result {
