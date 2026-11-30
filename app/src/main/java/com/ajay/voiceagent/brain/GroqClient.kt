@@ -36,7 +36,10 @@ class GroqClient(private val prefs: SharedPreferences) {
         val body = JSONObject()
             .put("model", MODEL)
             .put("temperature", 0)
-            .put("max_completion_tokens", 500)
+            .put("max_completion_tokens", 1024)
+            // Groq GPT-OSS requires an explicit reasoning format when JSON mode is enabled.
+            .put("reasoning_format", "hidden")
+            .put("reasoning_effort", "low")
             .put("response_format", JSONObject().put("type", "json_object"))
             .put(
                 "messages",
