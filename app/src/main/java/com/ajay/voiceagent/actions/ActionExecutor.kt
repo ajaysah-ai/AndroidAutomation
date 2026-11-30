@@ -19,6 +19,7 @@ import android.accessibilityservice.AccessibilityService
 import com.ajay.voiceagent.brain.Text
 import com.ajay.voiceagent.safety.SafetyGuard
 import org.json.JSONObject
+import java.util.Locale
 
 class ActionExecutor(private val ctx: Context) {
 
@@ -68,6 +69,12 @@ class ActionExecutor(private val ctx: Context) {
     private fun has(perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
 
     private fun isNumber(s: String) = s.count { it.isDigit() } >= 7
+
+    /** Capitalize the first Latin letter without changing Hindi/other scripts. */
+    private fun sentenceCase(value: String): String =
+        value.trim().replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(Locale.ROOT) else ch.toString()
+        }
 
     data class ContactMatch(val displayName: String, val number: String, val score: Int)
 
@@ -237,7 +244,7 @@ class ActionExecutor(private val ctx: Context) {
 
     private fun sendSms(p: JSONObject): Result {
         val contact = p.optString("contact").trim()
-        val msg = p.optString("message")
+        val msg = sentenceCase(p.optString("message"))
         if (contact.isEmpty()) return Result(false, "Kisko SMS bhejna hai?")
         needContactsMsg(contact)?.let { return Result(false, it) }
         val num = resolveNumber(contact) ?: run {
