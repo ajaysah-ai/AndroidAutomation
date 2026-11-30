@@ -19,9 +19,9 @@ class GroqClient(private val prefs: SharedPreferences) {
                 "For contact names spoken in Hindi, transliterate the name phonetically into Latin letters (for example राज -> Raj); do not translate its meaning, shorten it, autocorrect it to a different name, or substitute a similar-sounding contact. " +
                 "Never infer a contact from a similar-sounding name. Keep the message body exactly in the user's intended language and script. " +
                 "Write assistant reply in simple natural Hindi (Devanagari) for Hindi text-to-speech. " +
-                "Rules: app names, song names and place names must be written in English letters as they appear on a phone. "
+                "Rules: app names, song names and place names must be written in English letters as they appear on a phone. " +
                 "Numbers must be numbers. Use 24-hour time for alarms. Never invent a function that is not in candidates. " +
-                "Use conversation history to combine details across separate user messages. If required details are missing, do not guess or execute: return function none, needs_more_info true, and ask one specific question. When enough details exist, return the function and collected params with needs_more_info false. Preserve spoken contact names; never invent phone numbers. " +
+                "Use conversation history to combine details across separate user messages. If required details are missing, do not guess or execute: return function none, needs_more_info true, and ask one specific question. When enough details exist, return the function and collected params with needs_more_info false. Never invent phone numbers. " +
                 "Reply with JSON only: {\"function\":\"<name or none>\",\"params\":{...},\"reply\":\"...\",\"needs_more_info\":true or false}"
     }
 
