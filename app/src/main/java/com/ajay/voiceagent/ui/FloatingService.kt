@@ -445,6 +445,7 @@ class FloatingService : Service(), SpeechManager.Callback {
             setState(State.IDLE)
             tvDecision.text = ""
             tvStatus.text = if (d.reply.isNotBlank()) d.reply else "Samajh nahi aaya. Dobara bolo."
+            if (d.reply.isNotBlank()) tts?.speak(d.reply, TextToSpeech.QUEUE_FLUSH, null, "assistant_reply")
             db.insertHistory(lastText, "none", "{}", "samajh nahi aaya")
             scheduleHide(5000)
             return
@@ -499,6 +500,7 @@ class FloatingService : Service(), SpeechManager.Callback {
                 if (my != token || serviceDestroyed) return@post
                 lastOk = r.ok
                 tvStatus.text = (if (r.ok) "✅ " else "❌ ") + r.msg
+                if (ttsReady && r.msg.isNotBlank()) tts?.speak(r.msg, TextToSpeech.QUEUE_FLUSH, null, "action_result")
                 db.bumpUse(def.name)
                 lastHistId = db.insertHistory(lastText, def.name, d.params.toString(), if (r.ok) "success" else "fail: ${r.msg}")
                 setState(State.IDLE)
