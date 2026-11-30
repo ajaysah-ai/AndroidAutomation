@@ -68,9 +68,21 @@ class GroqClient(private val prefs: SharedPreferences) {
                 .getJSONObject("message").getString("content")
             val clean = content.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
             val j = JSONObject(clean)
+            val functionName = j.optString("function", "none")
+            val selected = cands.firstOrNull { it.name == functionName }
+            if (functionName != "none" && selected == null) {
+                return Decision("none", JSONObject(), "Is request ke liye valid action nahi mila.", false)
+            }
+
+            // Only pass parameters declared by the selected tool to the executor.
+            val rawParams = j.optJSONObject("params") ?: JSONObject()
+            val safeParams = JSONObject()
+            selected?.params?.keys()?.forEach { key ->
+                if (rawParams.has(key)) safeParams.put(key, rawParams.get(key))
+            }
             return Decision(
-                name = j.optString("function", "none"),
-                params = j.optJSONObject("params") ?: JSONObject(),
+                name = functionName,
+                params = safeParams,
                 reply = j.optString("reply", ""),
                 fromShortcut = false
             )
