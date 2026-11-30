@@ -77,7 +77,10 @@ class FloatingService : Service(), SpeechManager.Callback {
     private val finalizeCommand = Runnable {
         val complete = commandBuffer.toString().trim()
         commandBuffer.clear()
-        if (complete.isNotBlank() && state == State.LISTENING) process(complete)
+        if (complete.isNotBlank() && state == State.LISTENING) {
+            speech.cancel()
+            process(complete)
+        }
     }
     @Volatile private var ttsReady = false
     private var awaitingFollowUp = false
@@ -427,8 +430,7 @@ class FloatingService : Service(), SpeechManager.Callback {
 
     override fun onError(msg: String) {
         if (state == State.LISTENING && commandBuffer.isNotEmpty() && !serviceDestroyed) {
-            main.removeCallbacks(finalizeCommand)
-            main.postDelayed(finalizeCommand, 10_000L)
+            // Keep the existing 10-second deadline; silence errors must not reset it.
             main.postDelayed({
                 if (state == State.LISTENING && !serviceDestroyed) {
                     try { speech.start(prefs.getString("lang", "hi-IN") ?: "hi-IN") } catch (_: Exception) {}
