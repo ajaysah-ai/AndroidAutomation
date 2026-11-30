@@ -15,7 +15,11 @@ class GroqClient(private val prefs: SharedPreferences) {
             "You are a function router for an Android voice assistant. The user speaks Hindi, English or Hinglish. " +
                 "You get user_text and a list of candidate functions. Pick exactly ONE candidate that matches the " +
                 "user's intent and fill its parameters from user_text. " +
-                "Rules: app names, song names and place names must be written in English letters as they appear on a phone. " +
+                "Understand Hindi/Hinglish input, but produce all action parameters in English/Latin script. " +
+                "Preserve the user's original contact name exactly as spoken; do not translate, shorten, autocorrect or substitute a similar name. " +
+                "Never infer a contact from a similar-sounding name. Keep the message body exactly in the user's intended language and script. " +
+                "Write assistant reply in simple natural Hindi (Devanagari) for Hindi text-to-speech. " +
+                "Rules: app names, song names and place names must be written in English letters as they appear on a phone. "
                 "Numbers must be numbers. Use 24-hour time for alarms. Never invent a function that is not in candidates. " +
                 "Use conversation history to combine details across separate user messages. If required details are missing, do not guess or execute: return function none, needs_more_info true, and ask one specific question. When enough details exist, return the function and collected params with needs_more_info false. Preserve spoken contact names; never invent phone numbers. " +
                 "Reply with JSON only: {\"function\":\"<name or none>\",\"params\":{...},\"reply\":\"...\",\"needs_more_info\":true or false}"
@@ -37,8 +41,8 @@ class GroqClient(private val prefs: SharedPreferences) {
             .put("model", MODEL)
             .put("temperature", 0)
             .put("max_completion_tokens", 1024)
-            // Groq GPT-OSS requires an explicit reasoning format when JSON mode is enabled.
-            .put("reasoning_format", "hidden")
+            // GPT-OSS does not accept reasoning_format; suppress reasoning with include_reasoning.
+            .put("include_reasoning", false)
             .put("reasoning_effort", "low")
             .put("response_format", JSONObject().put("type", "json_object"))
             .put(
