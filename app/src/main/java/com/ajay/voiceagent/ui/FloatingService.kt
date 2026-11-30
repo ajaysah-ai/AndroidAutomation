@@ -72,6 +72,13 @@ class FloatingService : Service(), SpeechManager.Callback {
     private lateinit var executor: ActionExecutor
     private lateinit var speech: SpeechManager
     private var tts: TextToSpeech? = null
+    private var wakeWord: com.ajay.voiceagent.voice.WakeWordManager? = null
+    private val commandBuffer = StringBuilder()
+    private val finalizeCommand = Runnable {
+        val complete = commandBuffer.toString().trim()
+        commandBuffer.clear()
+        if (complete.isNotBlank() && state == State.LISTENING) process(complete)
+    }
     @Volatile private var ttsReady = false
     private var awaitingFollowUp = false
 
@@ -122,6 +129,13 @@ class FloatingService : Service(), SpeechManager.Callback {
         groq = GroqClient(prefs)
         executor = ActionExecutor(this, groq)
         speech = SpeechManager(this, this)
+        wakeWord = com.ajay.voiceagent.voice.WakeWordManager(this, {
+            main.post {
+                if (!serviceDestroyed && state == State.IDLE) startListening()
+            }
+        }, { error ->
+            main.post { if (!serviceDestroyed) tvStatus.text = "Wake word: $error" }
+        })
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tts?.language = Locale("hi", "IN")
@@ -129,6 +143,7 @@ class FloatingService : Service(), SpeechManager.Callback {
 
         buildIcon()
         buildPanel()
+        main.post { armWakeWord() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -142,6 +157,9 @@ class FloatingService : Service(), SpeechManager.Callback {
         serviceDestroyed = true
         token++
         main.removeCallbacksAndMessages(null)
+        main.removeCallbacks(finalizeCommand)
+        wakeWord?.destroy()
+        wakeWord = null
         if (::speech.isInitialized) speech.destroy()
         tts?.stop()
         tts?.shutdown()
@@ -355,6 +373,9 @@ class FloatingService : Service(), SpeechManager.Callback {
     }
 
     private fun startListening() {
+        wakeWord?.stop()
+        main.removeCallbacks(finalizeCommand)
+        commandBuffer.clear()
         if (!speech.available()) {
             Toast.makeText(this, "Is phone me speech recognition nahi hai", Toast.LENGTH_LONG).show()
             return
@@ -369,7 +390,10 @@ class FloatingService : Service(), SpeechManager.Callback {
 
     private fun cancelAll() {
         token++
+        main.removeCallbacks(finalizeCommand)
+        commandBuffer.clear()
         speech.cancel()
+        wakeWord?.stop()
         main.removeCallbacks(hideRunnable)
         setState(State.IDLE)
         hidePanel()
@@ -377,18 +401,56 @@ class FloatingService : Service(), SpeechManager.Callback {
 
     // SpeechManager.Callback
     override fun onPartial(text: String) {
-        tvHeard.text = text          // live text
+        tvHeard.text = (commandBuffer.toString() + " " + text).trim()
     }
 
     override fun onFinal(text: String) {
-        tvHeard.text = text          // final text
-        process(text)
+        val clean = text.trim().replace(Regex("(?i)^(hi|hello|hey)\\s+coco[, ]*"), "")
+            .replace(Regex("(?i)^coco[, ]*"), "").trim()
+        if (clean.isNotBlank()) {
+            if (commandBuffer.isNotEmpty()) commandBuffer.append(" ")
+            commandBuffer.append(clean)
+            tvHeard.text = commandBuffer.toString()
+            main.removeCallbacks(finalizeCommand)
+            main.postDelayed(finalizeCommand, 10_000L)
+        }
+        // SpeechRecognizer is one-shot; reopen it so pauses do not truncate a long command.
+        if (state == State.LISTENING && !serviceDestroyed) {
+            main.postDelayed({
+                if (state == State.LISTENING && !serviceDestroyed) {
+                    try { speech.start(prefs.getString("lang", "hi-IN") ?: "hi-IN") }
+                    catch (_: Exception) { /* final buffer timer still safely completes */ }
+                }
+            }, 250L)
+        }
     }
 
     override fun onError(msg: String) {
+        if (state == State.LISTENING && commandBuffer.isNotEmpty() && !serviceDestroyed) {
+            main.removeCallbacks(finalizeCommand)
+            main.postDelayed(finalizeCommand, 10_000L)
+            main.postDelayed({
+                if (state == State.LISTENING && !serviceDestroyed) {
+                    try { speech.start(prefs.getString("lang", "hi-IN") ?: "hi-IN") } catch (_: Exception) {}
+                }
+            }, 500L)
+            return
+        }
         setState(State.IDLE)
         tvStatus.text = "⚠ $msg"
+        armWakeWord()
         scheduleHide(4000)
+    }
+
+    private fun armWakeWord() {
+        if (serviceDestroyed || state != State.IDLE) return
+        val key = prefs.getString("picovoice_access_key", "").orEmpty()
+        if (key.isBlank()) {
+            tvStatus.text = "Coco wake word setup pending: Picovoice key + coco_android.ppn"
+            return
+        }
+        val started = wakeWord?.start(key) == true
+        if (started) tvStatus.text = "Coco sun raha hai (on-device wake word)"
     }
 
     private fun process(text: String) {
@@ -413,7 +475,7 @@ class FloatingService : Service(), SpeechManager.Callback {
                     // Keep every registered tool available to Groq. A top-5 cutoff can hide
                     // the correct tool when the request uses Hindi/Hinglish wording.
                     val cands = search.search(text, db.stats(), defs.size).map { it.def }
-                    decision = groq.decide(text, cands, db.conversationContext(10))
+                    decision = groq.decide(text, cands, db.conversationContext(30))
                 }
             } catch (e: Exception) {
                 val m = e.message ?: "Error"
@@ -445,7 +507,8 @@ class FloatingService : Service(), SpeechManager.Callback {
             setState(State.IDLE)
             tvDecision.text = ""
             tvStatus.text = if (d.reply.isNotBlank()) d.reply else "Samajh nahi aaya. Dobara bolo."
-            if (d.reply.isNotBlank()) tts?.speak(d.reply, TextToSpeech.QUEUE_FLUSH, null, "assistant_reply")
+            if (d.reply.isNotBlank() && ttsReady) speakAndRearm(d.reply, "assistant_reply")
+            else armWakeWord()
             db.insertHistory(lastText, "none", "{}", "samajh nahi aaya")
             scheduleHide(5000)
             return
@@ -500,7 +563,8 @@ class FloatingService : Service(), SpeechManager.Callback {
                 if (my != token || serviceDestroyed) return@post
                 lastOk = r.ok
                 tvStatus.text = (if (r.ok) "✅ " else "❌ ") + r.msg
-                if (ttsReady && r.msg.isNotBlank()) tts?.speak(r.msg, TextToSpeech.QUEUE_FLUSH, null, "action_result")
+                if (ttsReady && r.msg.isNotBlank()) speakAndRearm(r.msg, "action_result")
+                else armWakeWord()
                 db.bumpUse(def.name)
                 lastHistId = db.insertHistory(lastText, def.name, d.params.toString(), if (r.ok) "success" else "fail: ${r.msg}")
                 setState(State.IDLE)
@@ -508,6 +572,17 @@ class FloatingService : Service(), SpeechManager.Callback {
                 scheduleHide(12000)
             }
         }
+    }
+
+    private fun speakAndRearm(message: String, utteranceId: String) {
+        val engine = tts ?: return
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { main.post { armWakeWord() } }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { main.post { armWakeWord() } }
+        })
+        engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
     /** Speak a clarification through the phone speaker, then keep the task listening. */
