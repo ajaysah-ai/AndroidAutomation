@@ -17,11 +17,12 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.accessibilityservice.AccessibilityService
 import com.ajay.voiceagent.brain.Text
+import com.ajay.voiceagent.brain.GroqClient
 import com.ajay.voiceagent.safety.SafetyGuard
 import org.json.JSONObject
 import java.util.Locale
 
-class ActionExecutor(private val ctx: Context) {
+class ActionExecutor(private val ctx: Context, private val groq: GroqClient) {
 
     data class Result(val ok: Boolean, val msg: String)
 
@@ -432,10 +433,19 @@ class ActionExecutor(private val ctx: Context) {
         val action = p.optString("action").trim().lowercase()
         val target = p.optString("target").trim()
         val value = p.optString("value")
-        if (action !in setOf("inspect", "click", "type", "scroll_down", "scroll_up", "back")) {
-            return Result(false, "Action inspect, click, type, scroll_down, scroll_up ya back hona chahiye")
+        if (action !in setOf("inspect", "vision", "tap", "click", "type", "scroll_down", "scroll_up", "back")) {
+            return Result(false, "Action inspect, vision, tap, click, type, scroll_down, scroll_up ya back hona chahiye")
         }
         if (action == "type" && value.isBlank()) return Result(false, "Kaunsa text type karna hai?")
+        if (action == "vision") {
+            return try {
+                val image = AgentAccessibilityService.captureScreenBase64()
+                val tree = AgentAccessibilityService.uiAction("inspect")
+                val dm = ctx.resources.displayMetrics
+                val answer = groq.inspectScreen(image, p.optString("question"), dm.widthPixels, dm.heightPixels, tree)
+                Result(true, answer)
+            } catch (e: Exception) { Result(false, e.message ?: "Vision error") }
+        }
         val result = AgentAccessibilityService.uiAction(action, target, value)
         val ok = !result.startsWith("Accessibility service") &&
             !result.startsWith("Koi active") &&
