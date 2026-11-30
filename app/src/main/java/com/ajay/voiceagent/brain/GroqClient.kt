@@ -15,6 +15,10 @@ class GroqClient(private val prefs: SharedPreferences) {
             "You are a function router for an Android voice assistant. The user speaks Hindi, English or Hinglish. " +
                 "You get user_text and a list of candidate functions. Pick exactly ONE candidate that matches the " +
                 "user's intent and fill its parameters from user_text. " +
+                "For make_call, phrases like call, phone, dial, ring, call laga do, phone milao mean make_call. " +
+                "Extract only the person's name or explicit phone number into contact; never include words like contact-, call, ko, karo, please, or safety labels. " +
+                "Do not confuse a person's name with another contact whose name merely contains the same letters. " +
+                "If the request says WhatsApp or SMS, do not choose make_call. " +
                 "Understand Hindi/Hinglish input, but produce all action parameters in English/Latin script. " +
                 "For contact names spoken in Hindi, transliterate the name phonetically into Latin letters (for example राज -> Raj); do not translate its meaning, shorten it, autocorrect it to a different name, or substitute a similar-sounding contact. " +
                 "Never infer a contact from a similar-sounding name. Keep the message body exactly in the user's intended language and script. " +
