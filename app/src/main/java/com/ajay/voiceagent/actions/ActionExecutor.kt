@@ -240,7 +240,10 @@ class ActionExecutor(private val ctx: Context) {
         val msg = p.optString("message")
         if (contact.isEmpty()) return Result(false, "Kisko SMS bhejna hai?")
         needContactsMsg(contact)?.let { return Result(false, it) }
-        val num = resolveNumber(contact) ?: return Result(false, "\"$contact\" contact nahi mila")
+        val num = resolveNumber(contact) ?: run {
+            val suggestions = resolveContactMatches(contact).take(3).joinToString(", ") { it.displayName }
+            return Result(false, if (suggestions.isNotBlank()) "Exact contact nahi mila. Kya aapka matlab $suggestions hai? Pura naam confirm karein." else "\"$contact\" naam ka exact contact nahi mila. Pura naam boliye.")
+        }
         val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(num))).putExtra("sms_body", msg)
         return if (tryStart(i)) Result(true, "SMS ready hai. Send aap dabaiye.") else Result(false, "SMS app nahi khula")
     }
@@ -250,7 +253,10 @@ class ActionExecutor(private val ctx: Context) {
         val msg = p.optString("message")
         if (contact.isEmpty()) return Result(false, "Kisko message bhejna hai?")
         needContactsMsg(contact)?.let { return Result(false, it) }
-        val num = resolveNumber(contact) ?: return Result(false, "\"$contact\" contact nahi mila")
+        val num = resolveNumber(contact) ?: run {
+            val suggestions = resolveContactMatches(contact).take(3).joinToString(", ") { it.displayName }
+            return Result(false, if (suggestions.isNotBlank()) "Exact contact nahi mila. Kya aapka matlab $suggestions hai? Pura naam confirm karein." else "\"$contact\" naam ka exact contact nahi mila. Pura naam boliye.")
+        }
         val pkg = when {
             installed("com.whatsapp") -> "com.whatsapp"
             installed("com.whatsapp.w4b") -> "com.whatsapp.w4b"
