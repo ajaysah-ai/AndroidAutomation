@@ -18,7 +18,8 @@ data class Decision(
     val name: String,
     val params: JSONObject,
     val reply: String,
-    val fromShortcut: Boolean
+    val fromShortcut: Boolean,
+    val needsMoreInfo: Boolean = false
 )
 
 object Registry {
