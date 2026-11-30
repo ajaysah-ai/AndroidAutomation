@@ -73,15 +73,42 @@ class ActionExecutor(private val ctx: Context) {
     private fun resolveNumber(contact: String): String? {
         if (isNumber(contact)) return contact.filter { it.isDigit() || it == '+' }
         if (!has(Manifest.permission.READ_CONTACTS)) return null
-        val c = ctx.contentResolver.query(
+
+        val requested = Text.norm(contact)
+        if (requested.isBlank()) return null
+        val matches = LinkedHashMap<String, String>()
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        ctx.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+            projection,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
             arrayOf("%$contact%"),
             null
-        )
-        c?.use { if (it.moveToFirst()) return it.getString(0) }
-        return null
+        )?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext()) {
+                val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
+                val number = if (numberIndex >= 0) cursor.getString(numberIndex).orEmpty() else ""
+                if (number.isBlank()) continue
+                val normalizedName = Text.norm(name)
+                val rank = when {
+                    normalizedName == requested -> 0
+                    normalizedName.startsWith(requested) -> 1
+                    normalizedName.contains(requested) -> 2
+                    else -> 3
+                }
+                if (rank < 3) matches[number] = "$rank:$name"
+            }
+        }
+        if (matches.isEmpty()) return null
+        val bestRank = matches.values.minOf { it.substringBefore(':').toInt() }
+        val bestNumbers = matches.filterValues { it.substringBefore(':').toInt() == bestRank }.keys
+        // Do not silently pick an arbitrary number when a name maps to multiple contacts.
+        return bestNumbers.singleOrNull()
     }
 
     private fun needContactsMsg(contact: String): String? =
