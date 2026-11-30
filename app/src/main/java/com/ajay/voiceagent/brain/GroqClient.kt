@@ -17,12 +17,11 @@ class GroqClient(private val prefs: SharedPreferences) {
                 "user's intent and fill its parameters from user_text. " +
                 "Rules: app names, song names and place names must be written in English letters as they appear on a phone. " +
                 "Numbers must be numbers. Use 24-hour time for alarms. Never invent a function that is not in candidates. " +
-                "If nothing fits, use function \"none\". " +
-                "Reply with JSON only, in this exact shape: " +
-                "{\"function\":\"<name>\",\"params\":{...},\"reply\":\"<short Hinglish sentence>\"}"
+                "Use conversation history to combine details across separate user messages. If required details are missing, do not guess or execute: return function none, needs_more_info true, and ask one specific question. When enough details exist, return the function and collected params with needs_more_info false. Preserve spoken contact names; never invent phone numbers. " +
+                "Reply with JSON only: {\"function\":\"<name or none>\",\"params\":{...},\"reply\":\"...\",\"needs_more_info\":true or false}"
     }
 
-    fun decide(userText: String, cands: List<FunctionDef>): Decision {
+    fun decide(userText: String, cands: List<FunctionDef>, history: List<String> = emptyList()): Decision {
         val key = prefs.getString("groq_key", "")?.trim().orEmpty()
         if (key.isEmpty()) throw IllegalStateException("Groq API key nahi hai. App me key daalo.")
 
@@ -37,13 +36,18 @@ class GroqClient(private val prefs: SharedPreferences) {
         val body = JSONObject()
             .put("model", MODEL)
             .put("temperature", 0)
-            .put("max_tokens", 300)
+            .put("max_completion_tokens", 500)
             .put("response_format", JSONObject().put("type", "json_object"))
             .put(
                 "messages",
-                JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", SYSTEM))
-                    .put(JSONObject().put("role", "user").put("content", userMsg))
+                JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", SYSTEM))
+                    history.takeLast(8).forEach { turn ->
+                        put(JSONObject().put("role", if (turn.startsWith("ASSISTANT:")) "assistant" else "user")
+                            .put("content", turn.substringAfter(": ")))
+                    }
+                    put(JSONObject().put("role", "user").put("content", userMsg))
+                }
             )
 
         val conn = URL(URL_CHAT).openConnection() as HttpURLConnection
@@ -62,7 +66,10 @@ class GroqClient(private val prefs: SharedPreferences) {
             val txt = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code == 429) throw IllegalStateException("Groq ki limit ho gayi (429). Thoda ruko.")
             if (code == 401) throw IllegalStateException("Groq API key galat hai (401).")
-            if (code !in 200..299) throw IllegalStateException("Groq error $code")
+            if (code !in 200..299) {
+                val detail = try { JSONObject(txt).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
+                throw IllegalStateException("Groq error $code: " + (detail?.takeIf { it.isNotBlank() } ?: txt.take(500)))
+            }
 
             val content = JSONObject(txt).getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content")
@@ -84,7 +91,8 @@ class GroqClient(private val prefs: SharedPreferences) {
                 name = functionName,
                 params = safeParams,
                 reply = j.optString("reply", ""),
-                fromShortcut = false
+                fromShortcut = false,
+                needsMoreInfo = j.optBoolean("needs_more_info", false)
             )
         } finally {
             conn.disconnect()
