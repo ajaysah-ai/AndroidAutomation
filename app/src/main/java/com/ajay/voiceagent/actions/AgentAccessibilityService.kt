@@ -191,11 +191,18 @@ class AgentAccessibilityService : AccessibilityService() {
                     try {
                         val bitmap = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
                         if (bitmap != null) {
-                            val scaled = if (bitmap.width > 1280) Bitmap.createScaledBitmap(bitmap, 1280, (bitmap.height * 1280f / bitmap.width).toInt(), true) else bitmap
-                            val out = ByteArrayOutputStream()
-                            scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
-                            encoded.set(Base64.getEncoder().encodeToString(out.toByteArray()))
-                            if (scaled !== bitmap) scaled.recycle()
+                            // ScreenshotResult returns a hardware bitmap; JPEG encoding needs a software copy.
+                            val software = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            if (software != null) {
+                                val scaled = if (software.width > 1280)
+                                    Bitmap.createScaledBitmap(software, 1280, (software.height * 1280f / software.width).toInt(), true)
+                                else software
+                                val out = ByteArrayOutputStream()
+                                scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                                encoded.set(Base64.getEncoder().encodeToString(out.toByteArray()))
+                                if (scaled !== software) scaled.recycle()
+                                software.recycle()
+                            }
                             bitmap.recycle()
                         }
                         result.hardwareBuffer.close()
