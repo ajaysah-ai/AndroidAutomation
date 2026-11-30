@@ -18,6 +18,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -68,6 +71,9 @@ class FloatingService : Service(), SpeechManager.Callback {
     private lateinit var groq: GroqClient
     private lateinit var executor: ActionExecutor
     private lateinit var speech: SpeechManager
+    private var tts: TextToSpeech? = null
+    @Volatile private var ttsReady = false
+    private var awaitingFollowUp = false
 
     private lateinit var icon: TextView
     private lateinit var iconLp: WindowManager.LayoutParams
@@ -116,6 +122,10 @@ class FloatingService : Service(), SpeechManager.Callback {
         groq = GroqClient(prefs)
         executor = ActionExecutor(this)
         speech = SpeechManager(this, this)
+        tts = TextToSpeech(this) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) tts?.language = Locale("hi", "IN")
+        }
 
         buildIcon()
         buildPanel()
@@ -133,6 +143,8 @@ class FloatingService : Service(), SpeechManager.Callback {
         token++
         main.removeCallbacksAndMessages(null)
         if (::speech.isInitialized) speech.destroy()
+        tts?.stop()
+        tts?.shutdown()
         if (::wm.isInitialized) {
             try { wm.removeView(icon) } catch (_: Exception) {}
             if (panelShown) try { wm.removeView(panel) } catch (_: Exception) {}
@@ -401,7 +413,7 @@ class FloatingService : Service(), SpeechManager.Callback {
                     // Keep every registered tool available to Groq. A top-5 cutoff can hide
                     // the correct tool when the request uses Hindi/Hinglish wording.
                     val cands = search.search(text, db.stats(), defs.size).map { it.def }
-                    decision = groq.decide(text, cands)
+                    decision = groq.decide(text, cands, db.conversationContext(10))
                 }
             } catch (e: Exception) {
                 val m = e.message ?: "Error"
@@ -420,6 +432,14 @@ class FloatingService : Service(), SpeechManager.Callback {
     }
 
     private fun onDecision(d: Decision) {
+        if (d.needsMoreInfo) {
+            awaitingFollowUp = true
+            db.insertHistory(lastText, "clarification", d.params.toString(), d.reply)
+            tvDecision.text = "Ek detail chahiye"
+            tvStatus.text = d.reply
+            speakAndResume(d.reply)
+            return
+        }
         val def = defMap[d.name]
         if (def == null || d.name == "none") {
             setState(State.IDLE)
@@ -429,6 +449,7 @@ class FloatingService : Service(), SpeechManager.Callback {
             scheduleHide(5000)
             return
         }
+        awaitingFollowUp = false
         lastFn = def.name
         lastParams = d.params
         tvDecision.text = (if (d.fromShortcut) "⚡ " else "🧠 ") + def.name + "(" + Text.paramsToString(d.params) + ")"
@@ -485,6 +506,41 @@ class FloatingService : Service(), SpeechManager.Callback {
                 scheduleHide(12000)
             }
         }
+    }
+
+    /** Speak a clarification through the phone speaker, then keep the task listening. */
+    private fun speakAndResume(message: String) {
+        val engine = tts
+        if (engine == null || !ttsReady || message.isBlank()) {
+            tvStatus.text = message + " (Jawab dene ke liye mic tap karein)"
+            setState(State.IDLE)
+            return
+        }
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                main.post {
+                    if (awaitingFollowUp && !serviceDestroyed) resumeFollowUpListening()
+                }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                main.post { if (awaitingFollowUp) setState(State.IDLE) }
+            }
+        })
+        engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "follow_up_prompt")
+    }
+
+    private fun resumeFollowUpListening() {
+        if (!awaitingFollowUp || serviceDestroyed) return
+        if (!speech.available()) {
+            setState(State.IDLE)
+            tvStatus.text = "Mic dobara start nahi hua. Icon tap karke jawab dein."
+            return
+        }
+        setState(State.LISTENING)
+        tvStatus.text = "Aapka jawab sun raha hoon..."
+        speech.start(prefs.getString("lang", "hi-IN") ?: "hi-IN")
     }
 
     private fun showFeedback() {
