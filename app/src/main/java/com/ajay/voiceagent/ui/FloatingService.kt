@@ -472,6 +472,7 @@ class FloatingService : Service(), SpeechManager.Callback {
         // Android actions can block (package manager, content resolver, intents).
         // Run them off the main thread, then update the overlay on the main thread.
         bg.execute {
+            if (my != token || serviceDestroyed) return@execute
             val r = executor.run(def.name, d.params)
             main.post {
                 if (my != token || serviceDestroyed) return@post
