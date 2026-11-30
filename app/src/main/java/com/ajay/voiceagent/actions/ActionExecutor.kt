@@ -79,12 +79,45 @@ class ActionExecutor(private val ctx: Context) {
     data class ContactMatch(val displayName: String, val number: String, val score: Int)
 
     /**
-     * Resolve only a unique exact contact name automatically.
-     * Similar/partial names are suggestions, never dialled or messaged silently.
+     * Normalize labels such as "Suraj Bhai (SAFETY)" without treating the
+     * SAFETY tag as part of the person's name. Also tolerate command wrappers
+     * accidentally included by speech/LLM extraction (e.g. "contact-Suraj").
      */
+    private fun contactKey(raw: String): String {
+        var value = raw.trim()
+        value = value.replace(Regex("(?i)^\\s*(contact|person|name)\\s*[-:=]\\s*"), "")
+        value = value.replace(Regex("(?i)^\\s*(please\\s+)?(call|phone|dial)\\s+"), "")
+        value = value.replace(Regex("(?i)\\s+(please|ko|ka|ki|se)$"), "")
+        // Contact labels often carry account/source tags in brackets.
+        repeat(3) {
+            value = value.replace(Regex("\\s*[（(\\[【][^）)\\]】]*[）)\\]】]\\s*$"), "")
+        }
+        return Text.norm(value)
+    }
+
+    private fun withoutHonorific(name: String): String {
+        val honorifics = setOf("bhai", "ji", "sir", "madam", "didi", "bro")
+        val parts = name.split(" ").filter { it.isNotBlank() }.toMutableList()
+        while (parts.size > 1 && parts.last() in honorifics) parts.removeAt(parts.lastIndex)
+        return parts.joinToString(" ")
+    }
+
+    private fun contactScore(requested: String, saved: String): Int {
+        if (requested.isBlank() || saved.isBlank()) return 0
+        if (requested == saved) return 100
+        // "Suraj" and "Suraj Bhai" are equivalent only as a unique honorific variant.
+        if (withoutHonorific(requested) == withoutHonorific(saved)) return 95
+        // Word order can differ in speech recognition; require the same full token set.
+        val a = requested.split(" ").filter { it.isNotBlank() }.toSet()
+        val b = saved.split(" ").filter { it.isNotBlank() }.toSet()
+        if (a.size > 1 && a == b) return 90
+        if (saved.startsWith(requested) || saved.contains(requested)) return 60
+        return 0
+    }
+
     private fun resolveContactMatches(contact: String): List<ContactMatch> {
         if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
-        val requested = Text.norm(contact)
+        val requested = contactKey(contact)
         if (requested.isBlank()) return emptyList()
         val byNumber = LinkedHashMap<String, ContactMatch>()
         val projection = arrayOf(
@@ -104,30 +137,46 @@ class ActionExecutor(private val ctx: Context) {
                 val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
                 val number = if (numberIndex >= 0) cursor.getString(numberIndex).orEmpty() else ""
                 if (name.isBlank() || number.isBlank()) continue
-                val normalized = Text.norm(name)
-                val score = when {
-                    normalized == requested -> 100
-                    normalized.startsWith(requested) -> 75
-                    normalized.contains(requested) -> 60
-                    else -> 0
-                }
-                if (score > 0) {
-                    val previous = byNumber[number]
-                    if (previous == null || score > previous.score) {
-                        byNumber[number] = ContactMatch(name, number, score)
-                    }
+                val score = contactScore(requested, contactKey(name))
+                if (score <= 0) continue
+                val numberKey = number.filter { it.isDigit() }
+                if (numberKey.isBlank()) continue
+                val previous = byNumber[numberKey]
+                if (previous == null || score > previous.score) {
+                    byNumber[numberKey] = ContactMatch(name, number, score)
                 }
             }
         }
         return byNumber.values.sortedWith(compareByDescending<ContactMatch> { it.score }.thenBy { it.displayName })
     }
 
+    private fun bestContactMatches(contact: String): List<ContactMatch> {
+        val matches = resolveContactMatches(contact)
+        val bestScore = matches.maxOfOrNull { it.score } ?: return emptyList()
+        return matches.filter { it.score == bestScore }
+    }
+
     private fun resolveNumber(contact: String): String? {
         if (isNumber(contact)) return contact.filter { it.isDigit() || it == '+' }
-        val matches = resolveContactMatches(contact)
-        val exact = matches.filter { it.score == 100 }
-        // Multiple exact contact records (including same name with different numbers) are ambiguous.
-        return exact.singleOrNull()?.number
+        val best = bestContactMatches(contact)
+        // Never guess between two different phone numbers, even if names look alike.
+        return best.singleOrNull()?.takeIf { it.score >= 90 }?.number
+    }
+
+    private fun contactFailureMessage(contact: String): String {
+        val best = bestContactMatches(contact)
+        if (best.size > 1) {
+            val choices = best.take(4).joinToString("; ") { match ->
+                val last4 = match.number.filter { it.isDigit() }.takeLast(4)
+                "${match.displayName} (ending $last4)"
+            }
+            return "Ek se zyada matching numbers mile: $choices. Sahi number ke last 4 digits boliye."
+        }
+        val suggestions = resolveContactMatches(contact).take(3).distinctBy { it.number.filter { ch -> ch.isDigit() } }
+        if (suggestions.isNotEmpty()) {
+            return "Exact naam match nahi hua. Kya aapka matlab ${suggestions.joinToString(", ") { it.displayName }} hai? Pura naam confirm karein."
+        }
+        return "\"$contact\" naam ka contact nahi mila. Contact ka naam jaise phone me saved hai waise boliye."
     }
 
     private fun needContactsMsg(contact: String): String? =
@@ -233,10 +282,7 @@ class ActionExecutor(private val ctx: Context) {
         val contact = p.optString("contact").trim()
         if (contact.isEmpty()) return Result(false, "Kisko call karna hai?")
         needContactsMsg(contact)?.let { return Result(false, it) }
-        val num = resolveNumber(contact) ?: run {
-            val suggestions = resolveContactMatches(contact).take(3).joinToString(", ") { it.displayName }
-            return Result(false, if (suggestions.isNotBlank()) "Exact contact nahi mila. Kya aapka matlab $suggestions hai? Contact confirm karein." else "\"$contact\" naam ka exact contact nahi mila. Pura naam boliye.")
-        }
+        val num = resolveNumber(contact) ?: return Result(false, contactFailureMessage(contact))
         val uri = Uri.parse("tel:" + Uri.encode(num))
         val action = if (has(Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
         return if (tryStart(Intent(action, uri))) Result(true, "Call: $contact") else Result(false, "Call nahi lag paya")
