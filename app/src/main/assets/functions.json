@@ -2,128 +2,245 @@
   {
     "name": "open_app",
     "description": "Phone me koi bhi installed app kholna",
-    "params": { "app_name": "string - app ka naam English me, jaise whatsapp, camera, settings" },
-    "examples": ["whatsapp kholo", "open camera", "youtube khol do", "calculator chalu karo", "instagram open karo"],
+    "params": {
+      "app_name": "string - app ka naam English me, jaise whatsapp, camera, settings"
+    },
+    "examples": [
+      "whatsapp kholo",
+      "open camera",
+      "youtube khol do",
+      "calculator chalu karo",
+      "instagram open karo"
+    ],
     "risk": 0
   },
   {
     "name": "youtube_play",
     "description": "YouTube par video ya gaana search karna",
-    "params": { "query": "string - kya search karna hai" },
-    "examples": ["youtube pe arijit singh ke gaane chalao", "play lofi music on youtube", "youtube par cricket highlights dikhao", "youtube search karo"],
+    "params": {
+      "query": "string - kya search karna hai"
+    },
+    "examples": [
+      "youtube pe arijit singh ke gaane chalao",
+      "play lofi music on youtube",
+      "youtube par cricket highlights dikhao",
+      "youtube search karo"
+    ],
     "risk": 0
   },
   {
     "name": "music_play",
     "description": "Spotify ya YouTube Music par gaana ya playlist chalana",
-    "params": { "query": "string - gaane ya playlist ka naam", "app": "string - spotify ya ytmusic (default spotify)" },
-    "examples": ["spotify pe gym playlist chalao", "music play karo kishore kumar", "play shape of you", "gaana chalao"],
+    "params": {
+      "query": "string - gaane ya playlist ka naam",
+      "app": "string - spotify ya ytmusic (default spotify)"
+    },
+    "examples": [
+      "spotify pe gym playlist chalao",
+      "music play karo kishore kumar",
+      "play shape of you",
+      "gaana chalao"
+    ],
     "risk": 0
   },
   {
     "name": "media_control",
     "description": "Chal rahe music ya video ko play, pause, next ya previous karna",
-    "params": { "action": "string - play, pause, toggle, next ya previous" },
-    "examples": ["music pause karo", "next gaana", "pichla gaana lagao", "play karo", "gaana band karo"],
+    "params": {
+      "action": "string - play, pause, toggle, next ya previous"
+    },
+    "examples": [
+      "music pause karo",
+      "next gaana",
+      "pichla gaana lagao",
+      "play karo",
+      "gaana band karo"
+    ],
     "risk": 0
   },
   {
     "name": "make_call",
     "description": "Kisi contact ya number par normal cellular phone call lagana. Hindi, English aur Hinglish call/phone/dial/lagao phrases samjho. Recipient ke naam se extra command words mat jodo.",
-    "params": { "contact": "string - sirf saved contact ka naam ya phone number; command words jaise contact-, call, ko, karo include na karein" },
-    "examples": ["mummy ko call lagao", "call 9876543210", "rahul ko phone karo", "papa ko call karo", "call Suraj Bhai", "Suraj Bhai ko phone laga do", "Suraj ko call karna", "भाई राज को कॉल लगाओ"],
+    "params": {
+      "contact": "string - sirf saved contact ka naam ya phone number; command words jaise contact-, call, ko, karo include na karein"
+    },
+    "examples": [
+      "mummy ko call lagao",
+      "call 9876543210",
+      "rahul ko phone karo",
+      "papa ko call karo",
+      "call Suraj Bhai",
+      "Suraj Bhai ko phone laga do",
+      "Suraj ko call karna",
+      "भाई राज को कॉल लगाओ"
+    ],
     "risk": 1
   },
   {
     "name": "send_sms",
     "description": "Kisi ko SMS text message bhejna",
-    "params": { "contact": "string - naam ya number", "message": "string - message ka text" },
-    "examples": ["rahul ko sms bhejo main aa raha hoon", "send sms to mummy hello", "message karo papa ko"],
+    "params": {
+      "contact": "string - naam ya number",
+      "message": "string - message ka text"
+    },
+    "examples": [
+      "rahul ko sms bhejo main aa raha hoon",
+      "send sms to mummy hello",
+      "message karo papa ko"
+    ],
     "risk": 1
   },
   {
     "name": "whatsapp_send",
     "description": "WhatsApp par kisi ko message bhejna",
-    "params": { "contact": "string - naam ya number", "message": "string - message ka text" },
-    "examples": ["rahul ko whatsapp pe bolo main late hoon", "send hi to sonu on whatsapp", "whatsapp message bhejo mummy ko khana kha liya"],
+    "params": {
+      "contact": "string - naam ya number",
+      "message": "string - message ka text"
+    },
+    "examples": [
+      "rahul ko whatsapp pe bolo main late hoon",
+      "send hi to sonu on whatsapp",
+      "whatsapp message bhejo mummy ko khana kha liya"
+    ],
     "risk": 1
   },
   {
     "name": "set_alarm",
     "description": "Alarm lagana",
-    "params": { "hour": "int - 0 se 23", "minute": "int - 0 se 59", "label": "string - optional naam" },
-    "examples": ["subah 6 baje ka alarm lagao", "set alarm for 7:30 pm", "alarm laga do 5 bajke 15 minute par"],
+    "params": {
+      "hour": "int - 0 se 23",
+      "minute": "int - 0 se 59",
+      "label": "string - optional naam"
+    },
+    "examples": [
+      "subah 6 baje ka alarm lagao",
+      "set alarm for 7:30 pm",
+      "alarm laga do 5 bajke 15 minute par"
+    ],
     "risk": 0
   },
   {
     "name": "set_timer",
     "description": "Countdown timer lagana",
-    "params": { "seconds": "int - kitne seconds ka timer", "label": "string - optional naam" },
-    "examples": ["10 minute ka timer lagao", "set timer for 30 seconds", "5 minute timer"],
+    "params": {
+      "seconds": "int - kitne seconds ka timer",
+      "label": "string - optional naam"
+    },
+    "examples": [
+      "10 minute ka timer lagao",
+      "set timer for 30 seconds",
+      "5 minute timer"
+    ],
     "risk": 0
   },
   {
     "name": "flashlight",
     "description": "Torch ya flashlight on ya off karna",
-    "params": { "state": "string - on ya off" },
-    "examples": ["torch jalao", "flashlight on karo", "torch band karo", "turn off flashlight"],
+    "params": {
+      "state": "string - on ya off"
+    },
+    "examples": [
+      "torch jalao",
+      "flashlight on karo",
+      "torch band karo",
+      "turn off flashlight"
+    ],
     "risk": 0
   },
   {
     "name": "volume",
     "description": "Phone ki volume badhana, kam karna, mute ya full karna",
-    "params": { "action": "string - up, down, mute ya max" },
-    "examples": ["volume badhao", "awaaz kam karo", "volume full karo", "mute kar do"],
+    "params": {
+      "action": "string - up, down, mute ya max"
+    },
+    "examples": [
+      "volume badhao",
+      "awaaz kam karo",
+      "volume full karo",
+      "mute kar do"
+    ],
     "risk": 0
   },
   {
     "name": "navigate",
     "description": "Google Maps me kisi jagah ka rasta ya navigation chalu karna",
-    "params": { "place": "string - jagah ka naam" },
-    "examples": ["jamshedpur railway station ka rasta batao", "navigate to airport", "maps me tata main hospital dikhao"],
+    "params": {
+      "place": "string - jagah ka naam"
+    },
+    "examples": [
+      "jamshedpur railway station ka rasta batao",
+      "navigate to airport",
+      "maps me tata main hospital dikhao"
+    ],
     "risk": 0
   },
   {
     "name": "open_camera",
     "description": "Camera kholna",
     "params": {},
-    "examples": ["camera kholo", "photo kheechni hai", "open camera"],
+    "examples": [
+      "camera kholo",
+      "photo kheechni hai",
+      "open camera"
+    ],
     "risk": 0
   },
   {
     "name": "open_settings",
     "description": "Phone ki settings ka koi page kholna jaise wifi, bluetooth, display, sound, battery, location",
-    "params": { "page": "string - wifi, bluetooth, display, sound, battery, location, apps ya main" },
-    "examples": ["wifi settings kholo", "bluetooth settings", "battery settings dikhao", "display settings kholo"],
+    "params": {
+      "page": "string - wifi, bluetooth, display, sound, battery, location, apps ya main"
+    },
+    "examples": [
+      "wifi settings kholo",
+      "bluetooth settings",
+      "battery settings dikhao",
+      "display settings kholo"
+    ],
     "risk": 0
   },
   {
     "name": "playstore_search",
     "description": "Play Store me koi app search karna",
-    "params": { "query": "string - app ka naam" },
-    "examples": ["play store me telegram dhundo", "search spotify on play store", "playstore pe app dhundo"],
+    "params": {
+      "query": "string - app ka naam"
+    },
+    "examples": [
+      "play store me telegram dhundo",
+      "search spotify on play store",
+      "playstore pe app dhundo"
+    ],
     "risk": 0
   },
   {
     "name": "system_action",
     "description": "Back, home, recent apps ya notification panel kholna",
-    "params": { "action": "string - back, home, recents ya notifications" },
-    "examples": ["peeche jao", "home par jao", "notifications kholo", "recent apps dikhao", "go back"],
+    "params": {
+      "action": "string - back, home, recents ya notifications"
+    },
+    "examples": [
+      "peeche jao",
+      "home par jao",
+      "notifications kholo",
+      "recent apps dikhao",
+      "go back"
+    ],
     "risk": 0
-  }
-  ,
+  },
   {
     "name": "ui_action",
-    "description": "Current visible app screen ko inspect karna, named button/text click karna, focused ya named text field mein type karna, scroll karna, ya back jana. Sirf ordinary non-sensitive screens par.",
+    "description": "Current screen inspect/vision read, button click, text type, scroll, back, or tap by screen pixel coordinates. Vision returns visible element labels and x/y pixel coordinates.",
     "params": {
-      "action": "string - inspect, click, type, scroll_down, scroll_up, back",
-      "target": "string - click/type ke liye visible button ya field ka label; inspect/scroll/back mein optional",
-      "value": "string - type action ke liye exact text"
+      "action": "string - inspect, vision, click, type, tap, scroll_down, scroll_up, back",
+      "target": "string - click label or tap X pixel coordinate",
+      "value": "string - type text or tap Y pixel coordinate",
+      "question": "string - optional question for vision screen analysis"
     },
     "examples": [
       "screen par kya dikh raha hai batao",
+      "screen ko image se read karo aur buttons ke X Y coordinates batao",
+      "x 540 y 1200 par tap karo",
       "Search button click karo",
-      "Search field mein weather type karo",
       "neeche scroll karo",
       "back jao"
     ],
