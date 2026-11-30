@@ -6,9 +6,10 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Ye service system level par sirf WhatsApp tak limited hai
- * (res/xml/accessibility_service_config.xml me packageNames).
- * Banking apps ki screen ye dekh hi nahi sakti.
+ * The service receives accessibility events system-wide, but this implementation
+ * reads window content and performs clicks only for the WhatsApp allowlist.
+ * Do not expand that allowlist to banking, payment, password-manager or other
+ * sensitive apps.
  *
  * Kaam: WhatsApp chat khulne ke baad Send button dabana.
  * Global actions (back/home/recents/notifications) bhi yahin se hote hain.
