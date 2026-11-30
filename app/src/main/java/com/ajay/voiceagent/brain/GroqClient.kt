@@ -31,7 +31,11 @@ class GroqClient(private val prefs: SharedPreferences) {
 
     fun decide(userText: String, cands: List<FunctionDef>, history: List<String> = emptyList()): Decision {
         val key = prefs.getString("groq_key", "")?.trim().orEmpty()
-        if (key.isEmpty()) throw IllegalStateException("Groq API key nahi hai. App me key daalo.")
+        if (key.isEmpty()) throw IllegalStateException("Groq API key nahi hai. App settings me valid key save karein.")
+        // Never allow a transcript, command, or multiline value to be sent as an Authorization header.
+        if (!key.startsWith("gsk_") || key.any { it.isWhitespace() || it.isISOControl() }) {
+            throw IllegalStateException("Groq API key invalid lag rahi hai. Settings kholkar apni asli gsk_ API key dobara save karein. Voice command API key ko replace nahi kar sakta.")
+        }
 
         val candArr = JSONArray()
         for (c in cands) {
