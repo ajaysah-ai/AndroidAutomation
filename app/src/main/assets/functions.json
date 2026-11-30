@@ -29,9 +29,9 @@
   },
   {
     "name": "make_call",
-    "description": "Kisi contact ya number par call lagana",
-    "params": { "contact": "string - contact ka naam ya phone number" },
-    "examples": ["mummy ko call lagao", "call 9876543210", "rahul ko phone karo", "papa ko call karo"],
+    "description": "Kisi contact ya number par normal cellular phone call lagana. Hindi, English aur Hinglish call/phone/dial/lagao phrases samjho. Recipient ke naam se extra command words mat jodo.",
+    "params": { "contact": "string - sirf saved contact ka naam ya phone number; command words jaise contact-, call, ko, karo include na karein" },
+    "examples": ["mummy ko call lagao", "call 9876543210", "rahul ko phone karo", "papa ko call karo", "call Suraj Bhai", "Suraj Bhai ko phone laga do", "Suraj ko call karna", "भाई राज को कॉल लगाओ"],
     "risk": 1
   },
   {
