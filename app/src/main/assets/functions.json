@@ -111,4 +111,22 @@
     "examples": ["peeche jao", "home par jao", "notifications kholo", "recent apps dikhao", "go back"],
     "risk": 0
   }
+  ,
+  {
+    "name": "ui_action",
+    "description": "Current visible app screen ko inspect karna, named button/text click karna, focused ya named text field mein type karna, scroll karna, ya back jana. Sirf ordinary non-sensitive screens par.",
+    "params": {
+      "action": "string - inspect, click, type, scroll_down, scroll_up, back",
+      "target": "string - click/type ke liye visible button ya field ka label; inspect/scroll/back mein optional",
+      "value": "string - type action ke liye exact text"
+    },
+    "examples": [
+      "screen par kya dikh raha hai batao",
+      "Search button click karo",
+      "Search field mein weather type karo",
+      "neeche scroll karo",
+      "back jao"
+    ],
+    "risk": 0
+  }
 ]
