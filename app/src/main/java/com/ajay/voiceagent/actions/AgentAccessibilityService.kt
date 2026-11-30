@@ -2,6 +2,13 @@ package com.ajay.voiceagent.actions
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Build
+import android.view.Display
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.concurrent.Executor
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -30,6 +37,11 @@ class AgentAccessibilityService : AccessibilityService() {
         val isEnabled: Boolean get() = instance != null
 
         fun requestAutoSend() { sendUntil = System.currentTimeMillis() + 15000 }
+
+        fun captureScreenBase64(): String {
+            val service = instance ?: return ""
+            return service.captureScreenBase64Internal()
+        }
 
         /** Runs an ordinary UI action on the accessibility service thread. */
         fun uiAction(action: String, target: String = "", value: String = ""): String {
@@ -86,8 +98,19 @@ class AgentAccessibilityService : AccessibilityService() {
         return when (action.lowercase()) {
             "inspect" -> {
                 val lines = ArrayList<String>()
-                collectVisibleText(root, lines, 0)
-                lines.distinct().take(80).joinToString(" | ").ifBlank { "Screen par readable text nahi mila" }
+                collectNodeDetails(root, lines, 0)
+                lines.take(100).joinToString("\\n").ifBlank { "Screen par readable controls nahi mile" }
+            }
+            "tap" -> {
+                val x = target.toFloatOrNull() ?: return "X coordinate invalid hai"
+                val y = value.toFloatOrNull() ?: return "Y coordinate invalid hai"
+                val dm = resources.displayMetrics
+                if (x < 0 || y < 0 || x >= dm.widthPixels || y >= dm.heightPixels) return "Coordinates screen ke bahar hain (${dm.widthPixels}x${dm.heightPixels})"
+                val path = android.graphics.Path().apply { moveTo(x, y) }
+                val gesture = android.accessibilityservice.GestureDescription.Builder()
+                    .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 90))
+                    .build()
+                if (dispatchGesture(gesture, null, null)) "Coordinate tap bheja: x=${x.toInt()}, y=${y.toInt()}" else "Coordinate tap dispatch nahi hua"
             }
             "click" -> {
                 if (target.isBlank()) return "Click ke liye button ya text ka naam dein"
@@ -109,13 +132,81 @@ class AgentAccessibilityService : AccessibilityService() {
                 else "Text enter nahi ho paya"
             }
             "scroll_down", "scroll_up" -> {
-                val forward = action.lowercase() == "scroll_down"
-                if (root.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
-                    "Screen scroll ho gayi" else "Is screen par scroll control nahi mila"
+                val down = action.lowercase() == "scroll_down"
+                val scrollable = findScrollable(root, 0)
+                val nodeScrolled = scrollable?.performAction(
+                    if (down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                ) == true
+                if (nodeScrolled) "Scrollable container scroll ho gaya"
+                else {
+                    val dm = resources.displayMetrics
+                    val x = dm.widthPixels * 0.5f
+                    val fromY = if (down) dm.heightPixels * 0.78f else dm.heightPixels * 0.28f
+                    val toY = if (down) dm.heightPixels * 0.25f else dm.heightPixels * 0.78f
+                    val path = android.graphics.Path().apply { moveTo(x, fromY); lineTo(x, toY) }
+                    val gesture = android.accessibilityservice.GestureDescription.Builder()
+                        .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 420))
+                        .build()
+                    if (dispatchGesture(gesture, null, null)) "Swipe scroll gesture bheja" else "Scroll action aur swipe dono fail hue"
+                }
             }
             "back" -> if (performGlobalAction(GLOBAL_ACTION_BACK)) "Back kiya" else "Back action fail hua"
             else -> "Unknown UI action: $action"
         }
+    }
+
+
+    private fun findScrollable(node: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? {
+        if (depth > 20) return null
+        if (node.isVisibleToUser && node.isScrollable && node.isEnabled) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findScrollable(child, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun collectNodeDetails(node: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
+        if (depth > 20 || out.size >= 120 || !node.isVisibleToUser) return
+        val text = node.text?.toString()?.trim().orEmpty()
+        val desc = node.contentDescription?.toString()?.trim().orEmpty()
+        if (text.isNotBlank() || desc.isNotBlank() || node.isClickable || node.isEditable) {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            val label = text.ifBlank { desc }.ifBlank { node.className?.toString()?.substringAfterLast('.') ?: "control" }
+            out.add("$label | bounds=[${rect.left},${rect.top},${rect.right},${rect.bottom}] | center=(${rect.centerX()},${rect.centerY()}) | clickable=${node.isClickable} | editable=${node.isEditable} | scrollable=${node.isScrollable}")
+        }
+        for (i in 0 until node.childCount) node.getChild(i)?.let { collectNodeDetails(it, out, depth + 1) }
+    }
+
+    private fun captureScreenBase64Internal(): String {
+        if (Build.VERSION.SDK_INT < 30) return ""
+        val latch = CountDownLatch(1)
+        val encoded = AtomicReference("")
+        try {
+            val callbackExecutor = Executor { command -> mainHandler.post(command) }
+            takeScreenshot(Display.DEFAULT_DISPLAY, callbackExecutor, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    try {
+                        val bitmap = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                        if (bitmap != null) {
+                            val scaled = if (bitmap.width > 1280) Bitmap.createScaledBitmap(bitmap, 1280, (bitmap.height * 1280f / bitmap.width).toInt(), true) else bitmap
+                            val out = ByteArrayOutputStream()
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                            encoded.set(Base64.getEncoder().encodeToString(out.toByteArray()))
+                            if (scaled !== bitmap) scaled.recycle()
+                            bitmap.recycle()
+                        }
+                        result.hardwareBuffer.close()
+                    } catch (_: Exception) { }
+                    finally { latch.countDown() }
+                }
+                override fun onFailure(errorCode: Int) { latch.countDown() }
+            })
+            latch.await(4, TimeUnit.SECONDS)
+        } catch (_: Exception) { }
+        return encoded.get()
     }
 
     private fun isSensitive(pkg: String): Boolean {
