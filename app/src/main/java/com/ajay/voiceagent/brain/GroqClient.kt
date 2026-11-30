@@ -16,7 +16,7 @@ class GroqClient(private val prefs: SharedPreferences) {
                 "You get user_text and a list of candidate functions. Pick exactly ONE candidate that matches the " +
                 "user's intent and fill its parameters from user_text. " +
                 "Understand Hindi/Hinglish input, but produce all action parameters in English/Latin script. " +
-                "Preserve the user's original contact name exactly as spoken; do not translate, shorten, autocorrect or substitute a similar name. " +
+                "For contact names spoken in Hindi, transliterate the name phonetically into Latin letters (for example राज -> Raj); do not translate its meaning, shorten it, autocorrect it to a different name, or substitute a similar-sounding contact. " +
                 "Never infer a contact from a similar-sounding name. Keep the message body exactly in the user's intended language and script. " +
                 "Write assistant reply in simple natural Hindi (Devanagari) for Hindi text-to-speech. " +
                 "Rules: app names, song names and place names must be written in English letters as they appear on a phone. "
