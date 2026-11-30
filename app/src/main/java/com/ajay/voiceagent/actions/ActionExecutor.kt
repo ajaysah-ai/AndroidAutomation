@@ -443,7 +443,18 @@ class ActionExecutor(private val ctx: Context, private val groq: GroqClient) {
                 val tree = AgentAccessibilityService.uiAction("inspect")
                 val dm = ctx.resources.displayMetrics
                 val answer = groq.inspectScreen(image, p.optString("question"), dm.widthPixels, dm.heightPixels, tree)
-                Result(true, answer)
+                val parsed = try { JSONObject(answer) } catch (_: Exception) { null }
+                if (parsed == null) Result(true, answer.take(1800)) else {
+                    val summary = parsed.optString("summary", "Screen analyse ho gayi")
+                    val elements = parsed.optJSONArray("elements") ?: org.json.JSONArray()
+                    val lines = ArrayList<String>()
+                    for (i in 0 until minOf(elements.length(), 12)) {
+                        val el = elements.optJSONObject(i) ?: continue
+                        val confidence = el.optDouble("confidence", 0.0)
+                        lines.add("${el.optString("label", "Control")} — X:${el.optInt("x")} Y:${el.optInt("y")} (confidence ${"%.2f".format(confidence)})")
+                    }
+                    Result(true, summary + if (lines.isEmpty()) "" else "\\n" + lines.joinToString("\\n"))
+                }
             } catch (e: Exception) { Result(false, e.message ?: "Vision error") }
         }
         val result = AgentAccessibilityService.uiAction(action, target, value)
