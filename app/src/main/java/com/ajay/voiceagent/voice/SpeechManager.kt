@@ -10,6 +10,12 @@ import android.speech.SpeechRecognizer
 /** Live text: onPartialResults har word par aata hai (Python ke yield jaisa). */
 class SpeechManager(private val ctx: Context, private val cb: Callback) {
 
+    companion object {
+        // Wait for a full 3 seconds of silence before the recognizer finalizes speech.
+        private const val SPEECH_COMPLETE_SILENCE_MS = 3_000L
+        private const val SPEECH_POSSIBLY_COMPLETE_SILENCE_MS = 3_000L
+    }
+
     interface Callback {
         fun onPartial(text: String)
         fun onFinal(text: String)
@@ -58,6 +64,17 @@ class SpeechManager(private val ctx: Context, private val cb: Callback) {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
+
+            // Keep the input session open across short pauses. The recognition
+            // service finalizes the utterance after about 3 seconds of silence.
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                SPEECH_COMPLETE_SILENCE_MS
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                SPEECH_POSSIBLY_COMPLETE_SILENCE_MS
+            )
         }
         rec = r
         r.startListening(i)
