@@ -25,6 +25,7 @@ class GroqClient(private val prefs: SharedPreferences) {
                 "Write assistant reply in simple natural Hindi (Devanagari) for Hindi text-to-speech. " +
                 "Rules: app names, song names and place names must be written in English letters as they appear on a phone. " +
                 "Numbers must be numbers. Use 24-hour time for alarms. Never invent a function that is not in candidates. " +
+                "For ui_action, choose action=vision when the user asks to read or understand screen contents, identify visual buttons, or find coordinates. Choose action=tap only when exact X and Y pixel coordinates are known; target is X and value is Y. Prefer inspect for accessible text and vision for visual-only controls. " +
                 "Use conversation history to combine details across separate user messages. If required details are missing, do not guess or execute: return function none, needs_more_info true, and ask one specific question. When enough details exist, return the function and collected params with needs_more_info false. Never invent phone numbers. " +
                 "Reply with JSON only: {\"function\":\"<name or none>\",\"params\":{...},\"reply\":\"...\",\"needs_more_info\":true or false}"
     }
