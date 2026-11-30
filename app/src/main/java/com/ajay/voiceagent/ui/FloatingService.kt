@@ -81,6 +81,7 @@ class FloatingService : Service(), SpeechManager.Callback {
     private var panelShown = false
 
     private var state = State.IDLE
+    @Volatile private var serviceDestroyed = false
     private var token = 0
 
     // Aakhri command ka data (feedback ke liye)
@@ -128,6 +129,8 @@ class FloatingService : Service(), SpeechManager.Callback {
     }
 
     override fun onDestroy() {
+        serviceDestroyed = true
+        token++
         main.removeCallbacksAndMessages(null)
         if (::speech.isInitialized) speech.destroy()
         if (::wm.isInitialized) {
@@ -471,7 +474,7 @@ class FloatingService : Service(), SpeechManager.Callback {
         bg.execute {
             val r = executor.run(def.name, d.params)
             main.post {
-                if (my != token || isDestroyed) return@post
+                if (my != token || serviceDestroyed) return@post
                 lastOk = r.ok
                 tvStatus.text = (if (r.ok) "✅ " else "❌ ") + r.msg
                 db.bumpUse(def.name)
