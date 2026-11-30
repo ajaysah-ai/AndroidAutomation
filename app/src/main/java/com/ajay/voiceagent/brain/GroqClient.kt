@@ -10,7 +10,7 @@ class GroqClient(private val prefs: SharedPreferences) {
 
     companion object {
         private const val URL_CHAT = "https://api.groq.com/openai/v1/chat/completions"
-        private const val MODEL = "llama-3.3-70b-versatile"
+        private const val MODEL = "openai/gpt-oss-120b"
         private const val SYSTEM =
             "You are a function router for an Android voice assistant. The user speaks Hindi, English or Hinglish. " +
                 "You get user_text and a list of candidate functions. Pick exactly ONE candidate that matches the " +
