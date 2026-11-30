@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- packageNames: system level par sirf WhatsApp ke events/screen milti hai.
-     Banking apps ki screen ye service dekh hi nahi sakti. -->
+<!-- Receive UI events system-wide for future user-approved automation.
+     AgentAccessibilityService must keep app-specific allowlists before reading
+     window content or performing any interaction. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewClicked|typeViewFocused"
     android:accessibilityFeedbackType="feedbackGeneric"
