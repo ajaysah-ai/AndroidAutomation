@@ -446,6 +446,12 @@ class ActionExecutor(private val ctx: Context, private val groq: GroqClient) {
         if (action == "vision") {
             return try {
                 val image = AgentAccessibilityService.captureScreenBase64()
+                if (image.startsWith("SCREENSHOT_ERROR:", ignoreCase = true)) {
+                    return Result(false, image.removePrefix("SCREENSHOT_ERROR:").trim())
+                }
+                if (image.isBlank()) {
+                    return Result(false, "Screenshot empty hai. Accessibility service ON karke dobara try karein.")
+                }
                 val tree = AgentAccessibilityService.uiAction("inspect")
                 val dm = ctx.resources.displayMetrics
                 val answer = groq.inspectScreen(image, p.optString("question"), dm.widthPixels, dm.heightPixels, tree)
