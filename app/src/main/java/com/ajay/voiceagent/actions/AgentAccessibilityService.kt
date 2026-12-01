@@ -205,39 +205,62 @@ class AgentAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) node.getChild(i)?.let { collectNodeDetails(it, out, depth + 1) }
     }
     private fun captureScreenBase64Internal(): String {
-        if (Build.VERSION.SDK_INT < 30) return ""
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return "SCREENSHOT_ERROR: Android 11 (API 30) or newer is required"
+        }
         val latch = CountDownLatch(1)
         val encoded = AtomicReference("")
+        val failure = AtomicReference("Screenshot callback timeout")
         try {
-            val callbackExecutor = Executor { command -> mainHandler.post(command) }
+            // Do not post this callback to the main looper: this method waits for the
+            // result, so doing so from the main thread would deadlock until timeout.
+            val callbackExecutor = Executor { command ->
+                Thread(command, "AccessibilityScreenshotCallback").start()
+            }
             takeScreenshot(Display.DEFAULT_DISPLAY, callbackExecutor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                     try {
                         val bitmap = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                        if (bitmap != null) {
-                            // ScreenshotResult returns a hardware bitmap; JPEG encoding needs a software copy.
+                        if (bitmap == null) {
+                            failure.set("Screenshot buffer could not be decoded")
+                        } else {
                             val software = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                            if (software != null) {
+                            if (software == null) {
+                                failure.set("Screenshot bitmap conversion failed")
+                            } else {
                                 val scaled = if (software.width > 1280)
                                     Bitmap.createScaledBitmap(software, 1280, (software.height * 1280f / software.width).toInt(), true)
                                 else software
                                 val out = ByteArrayOutputStream()
-                                scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
-                                encoded.set(Base64.getEncoder().encodeToString(out.toByteArray()))
+                                if (scaled.compress(Bitmap.CompressFormat.JPEG, 72, out) && out.size() > 0) {
+                                    encoded.set(Base64.getEncoder().encodeToString(out.toByteArray()))
+                                } else {
+                                    failure.set("Screenshot JPEG encoding failed")
+                                }
                                 if (scaled !== software) scaled.recycle()
                                 software.recycle()
                             }
                             bitmap.recycle()
                         }
                         result.hardwareBuffer.close()
-                    } catch (_: Exception) { }
-                    finally { latch.countDown() }
+                    } catch (e: Exception) {
+                        failure.set("Screenshot processing failed: ${e.message ?: e.javaClass.simpleName}")
+                    } finally {
+                        latch.countDown()
+                    }
                 }
-                override fun onFailure(errorCode: Int) { latch.countDown() }
+                override fun onFailure(errorCode: Int) {
+                    failure.set("Android takeScreenshot failed (errorCode=$errorCode). Check that the Accessibility Service is enabled and no secure/protected screen is open.")
+                    latch.countDown()
+                }
             })
-            latch.await(4, TimeUnit.SECONDS)
-        } catch (_: Exception) { }
-        return encoded.get()
+            if (!latch.await(6, TimeUnit.SECONDS)) {
+                return "SCREENSHOT_ERROR: ${failure.get()}"
+            }
+        } catch (e: Exception) {
+            return "SCREENSHOT_ERROR: ${e.message ?: e.javaClass.simpleName}"
+        }
+        return encoded.get().ifBlank { "SCREENSHOT_ERROR: ${failure.get()}" }
     }
 
     private fun isSensitive(pkg: String): Boolean {
