@@ -142,7 +142,7 @@ class MainActivity : Activity() {
         })
         guideSearchEt = EditText(this).apply {
             hint = "Search: WhatsApp, music, scroll, call..."
-            singleLine = true
+            setSingleLine(true)
         }
         root.addView(guideSearchEt)
         root.addView(btn("Search features") { renderCommandGuide(guideSearchEt.text.toString()) })
